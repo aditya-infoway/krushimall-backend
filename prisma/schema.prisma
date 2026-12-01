@@ -63,6 +63,7 @@ model Company {
   accessoriesPurchases  AccessoriesPurchase[]
   sparePartsPurchases SparePartsPurchase[]
    implementPurchases ImplementPurchase[]
+   implementLeads ImplementLead[]
   orders                Order[]
 }
 
@@ -87,6 +88,7 @@ model FinancialYear {
   accessoriesPurchases  AccessoriesPurchase[]
   sparePartsPurchases SparePartsPurchase[]
   implementPurchases ImplementPurchase[]
+  implementLeads ImplementLead[]
   orders                Order[]
 
   @@unique([companyId, financialYear])
@@ -181,11 +183,23 @@ model ShowroomVariant {
   insurance           Float
   insuranceTaxPercent Float
 
+  // Legacy RTO fields (Agriculture with family wali value yahan jati hai)
   rtoCharge     Float
   rtoTaxType    String
   rtoTaxPercent Float
 
+  // RTO charge type wise (Ex-Showroom + GST) x type %
+  rtoChargeAgriculture       Float?
+  rtoChargeAgricultureFamily Float?
+  rtoChargeCommercial        Float?
+
+  // Legacy sales price (Agriculture with family)
   salesPrice Float
+
+  // Sales price type wise
+  salesPriceAgriculture       Float?
+  salesPriceAgricultureFamily Float?
+  salesPriceCommercial        Float?
 
   status String @default("ACTIVE")
 
@@ -194,7 +208,7 @@ model ShowroomVariant {
   model     Model    @relation(fields: [modelId], references: [id])
   variant   Variant? @relation(fields: [variantId], references: [id])
 
-  accessories ShowroomVariantAccessory[]
+  accessories               ShowroomVariantAccessory[]
   showroomVariantSpareParts ShowroomVariantSparePart[]
 
   colours            Colour[]
@@ -488,6 +502,8 @@ model Account {
   implementPurchaseCash  ImplementPurchase[] @relation("ImplementPurchaseCash")
   implementPurchaseBank  ImplementPurchase[] @relation("ImplementPurchaseBank")
   orderBankAccounts     Order[]                @relation("OrderBankAccount")
+  implementLeadCustomers ImplementLead[] @relation("ImplementLeadCustomer")
+  implementLeadAccounts  ImplementLead[] @relation("ImplementLeadAccount")
   vehicleStockTransfers VehicleStockTransfer[]
 
   createdType String?
@@ -515,6 +531,7 @@ model EnquiryType {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   leads       Lead[]
+  implementLeads ImplementLead[]
 }
 
 model EnquirySource {
@@ -524,6 +541,7 @@ model EnquirySource {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   leads         Lead[]
+  implementLeads ImplementLead[]
 }
 
 model Profession {
@@ -533,6 +551,7 @@ model Profession {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   leads      Lead[]
+  implementLeads ImplementLead[]
 }
 
 model Banker {
@@ -563,6 +582,7 @@ model EnquiryStatus {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   leads         Lead[]
+  implementLeads ImplementLead[]
 }
 
 model Employee {
@@ -609,7 +629,8 @@ model Employee {
   bankReceipts             BankReceipt[]             @relation("BankReceiptEmployee")
   contras                  Contra[]                  @relation("ContraEmployee")
   accessoriesPurchaseItems AccessoriesPurchaseItem[] @relation("AccessoriesPurchaseItemEmployee")
-
+  implementLeadsAsExecutive ImplementLead[] @relation("ImplementLeadExecutive")
+  implementLeadsAsTeamLead  ImplementLead[] @relation("ImplementLeadTeamLead")
   accessories Accessory[]
 
   spareParts               SparePart[]
@@ -798,6 +819,7 @@ model Lead {
   enquirySourceId      Int?
   enquiryStatusId      Int?
   bookingDate          DateTime?
+    customerType         String?
   followUpDate         DateTime?
   dmsEnquiryNo         String?
   dmsEnquiryDate       DateTime?
@@ -855,7 +877,112 @@ model Lead {
 
   @@index([teamLeadId])
 }
+model ImplementLead {
+  id          Int     @id @default(autoincrement())
+  quotationNo String? @unique
 
+  // Implement selection
+  implementCategoryId Int?
+  implementBrandId    Int?
+  implementModelId    Int?
+  implementVariantId  Int?
+  implementColourId   Int?
+
+  customerId  Int?
+  executiveId Int?
+
+  // Change current vehicle (exchange)
+  wantsFinance            Boolean @default(false)
+  existingCustomerModel   String?
+  existingCustomerVariant String?
+  existingVehicleYear     String?
+  customerExpectedPrice   Float?
+  marketPrice             Float?
+  chassisNo               String?
+  companyShare            Float?
+  dealerShares            Float?
+  rcNo                    String?
+  insurance               Float?
+  vehicleNo               String?
+
+  // Finance
+  financeDoneBy    String?
+  financeAmount    Float?
+  emi              Float?
+  tenureMonths     Int?
+  processingCharge Float?
+  loanROI          Float?
+  marginMoney      Float?
+
+  // Review summary
+  expectedPurchaseDate DateTime?
+  expectedDeliveryDate DateTime?
+  expectedDeliveryTime String?
+  purchaseType         String?
+  professionId         Int?
+  enquiryTypeId        Int?
+  enquirySourceId      Int?
+  enquiryStatusId      Int?
+  bookingDate          DateTime?
+  customerType         String?
+  followUpDate         DateTime?
+  dmsEnquiryNo         String?
+  dmsEnquiryDate       DateTime?
+  otherModel           String?
+  competitorTestRide   String?
+  salesManagerRemarks  String?
+  dealerRemarks        String?
+
+  // Advance payment
+  advancePayment  Boolean   @default(false)
+  listOfBooking   Float?
+  paymentMode     String?
+  bankMode        String?
+  accountId       Int?
+  narration       String?
+  chequeNo        String?
+  chequeDate      DateTime?
+  chequeClearDate DateTime?
+
+  quotationGrandTotal Float @default(0)
+  quotationRevision   Int   @default(0)
+
+  companyId       Int?
+  financialYearId Int?
+  branchId        Int?
+  teamLeadId      Int?
+  createdType     String?
+  createdBy       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company       Company?       @relation(fields: [companyId], references: [id])
+  financialYear FinancialYear? @relation(fields: [financialYearId], references: [id])
+  branch        Branch?        @relation(fields: [branchId], references: [id])
+  teamLead      Employee?      @relation("ImplementLeadTeamLead", fields: [teamLeadId], references: [id])
+  executive     Employee?      @relation("ImplementLeadExecutive", fields: [executiveId], references: [id])
+  customer      Account?       @relation("ImplementLeadCustomer", fields: [customerId], references: [id])
+  account       Account?       @relation("ImplementLeadAccount", fields: [accountId], references: [id])
+
+  profession          Profession?    @relation(fields: [professionId], references: [id])
+  enquiryTypeMaster   EnquiryType?   @relation(fields: [enquiryTypeId], references: [id])
+  enquirySourceMaster EnquirySource? @relation(fields: [enquirySourceId], references: [id])
+  enquiryStatus       EnquiryStatus? @relation(fields: [enquiryStatusId], references: [id])
+
+  implementCategory ImplementCategory? @relation(fields: [implementCategoryId], references: [id])
+  implementBrand    ImplementBrand?    @relation(fields: [implementBrandId], references: [id])
+  implementModel    ImplementModel?    @relation(fields: [implementModelId], references: [id])
+  implementVariant  ImplementVariant?  @relation(fields: [implementVariantId], references: [id])
+  implementColour   ImplementColour?   @relation(fields: [implementColourId], references: [id])
+
+  cashReceipts CashReceipt[]
+  bankReceipts BankReceipt[]
+
+  @@index([teamLeadId])
+  @@index([branchId])
+  @@index([executiveId])
+}
 model FollowUp {
   id                   Int       @id @default(autoincrement())
   leadId               Int
@@ -1313,7 +1440,8 @@ model CashReceipt {
 
   cashAccount Account @relation("CashReceiptCash", fields: [cashAccountId], references: [id])
   oppAccount  Account @relation("CashReceiptOpp", fields: [oppAccountId], references: [id])
-
+  implementLeadId Int?
+  implementLead   ImplementLead? @relation(fields: [implementLeadId], references: [id])
   lead Lead? @relation(fields: [leadId], references: [id])
 
   createdAt   DateTime @default(now())
@@ -1349,7 +1477,8 @@ model BankReceipt {
 
   oppAccountId Int
   oppAccount   Account @relation("BankReceiptOppAccount", fields: [oppAccountId], references: [id])
-
+  implementLeadId Int?
+  implementLead   ImplementLead? @relation(fields: [implementLeadId], references: [id])
   leadId Int?
   lead   Lead? @relation(fields: [leadId], references: [id])
 
@@ -1431,7 +1560,7 @@ model Branch {
   bankReceipts BankReceipt[] @relation("BankReceiptBranch")
   contras      Contra[]      @relation("ContraBranch")
   followUps    FollowUp[]    @relation("FollowUpBranch")
-
+implementLeads ImplementLead[]
   testDrives TestDrive[] @relation("TestDriveBranch")
   orders     Order[]
 
@@ -2821,6 +2950,7 @@ model ImplementCategory {
   variants    ImplementVariant[]
   colours     ImplementColour[]
    implements Implement[]
+   implementLeads ImplementLead[]
 }
 
 
@@ -2836,6 +2966,7 @@ model ImplementBrand {
   variants    ImplementVariant[]
   colours     ImplementColour[]
    implements Implement[]
+   implementLeads ImplementLead[]
   @@unique([brandName, categoryId])
 }
 
@@ -2853,6 +2984,7 @@ model ImplementModel {
   variants    ImplementVariant[]
   colours     ImplementColour[]
    implements Implement[]
+   implementLeads ImplementLead[]
   @@unique([brandId, modelName])
 }
 
@@ -2872,6 +3004,7 @@ model ImplementVariant {
   updatedAt   DateTime         @updatedAt
   colours     ImplementColour[]
    implements Implement[]
+   implementLeads ImplementLead[]
   @@unique([modelId, variantName])
 }
 
@@ -2892,6 +3025,7 @@ model ImplementColour {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
    implements Implement[]
+   implementLeads ImplementLead[]
   @@unique([variantId, colourName])
 }
 
