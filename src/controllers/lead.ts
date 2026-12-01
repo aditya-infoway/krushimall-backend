@@ -5,7 +5,23 @@ import { generateQuotationNo } from "../utils/generateQuotationNo.js";
 import { generateCashReceiptVoucher } from "../utils/generateCashReceiptVoucher.js";
 import { generateBankReceiptVoucher } from "../utils/generateBankReceiptVoucher.js";
 import { getFileUrl } from "../utils/getFileUrl.js";
-
+const getRtoChargeByType = (variant: any, customerType?: string | null) => {
+  switch (customerType) {
+    case "Agriculture":
+      return Number(variant.rtoChargeAgriculture) || 0;
+    case "Commercial":
+      return Number(variant.rtoChargeCommercial) || 0;
+    case "AgricultureFamily":
+      return Number(variant.rtoChargeAgricultureFamily) || 0;
+    default:
+      // purane leads / type set nahi: legacy value
+      return (
+        Number(variant.rtoChargeAgricultureFamily) ||
+        Number(variant.rtoCharge) ||
+        0
+      );
+  }
+};
 export const createLead = async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
@@ -83,9 +99,10 @@ export const createLead = async (req: Request, res: Response) => {
         const insuranceAmount =
           insuranceTaxable + (insuranceTaxable * insuranceTaxPercent) / 100;
 
-        const rtoTaxable = Number(showroomVariant.rtoCharge) || 0;
-        const rtoTaxPercent = Number(showroomVariant.rtoTaxPercent) || 0;
-        const rtoAmount = rtoTaxable + (rtoTaxable * rtoTaxPercent) / 100;
+        const rtoAmount = getRtoChargeByType(
+          showroomVariant,
+          req.body.customerType,
+        );
 
         initialQuotationGrandTotal =
           exShowroomAmount + insuranceAmount + rtoAmount;
@@ -172,6 +189,7 @@ export const createLead = async (req: Request, res: Response) => {
 
       bookingDate: req.body.bookingDate ? new Date(req.body.bookingDate) : null,
 
+      customerType: req.body.customerType || null,
       followUpDate: req.body.followUpDate
         ? new Date(req.body.followUpDate)
         : null,
@@ -248,7 +266,7 @@ export const createLead = async (req: Request, res: Response) => {
     delete data.showroomVariant;
     delete data.exWarranty23;
     delete data.exWarranty28;
-  
+
     const quotationNo = await generateQuotationNo();
 
     data.quotationNo = quotationNo;
@@ -266,9 +284,9 @@ export const createLead = async (req: Request, res: Response) => {
         await prisma.cashReceipt.create({
           data: {
             voucherNo: await generateCashReceiptVoucher(
-  Number(req.body.companyId),
-  Number(req.body.financialYearId)
-),
+              Number(req.body.companyId),
+              Number(req.body.financialYearId),
+            ),
             date: new Date(),
             companyId: Number(req.body.companyId),
             financialYearId: Number(req.body.financialYearId),
@@ -304,9 +322,9 @@ export const createLead = async (req: Request, res: Response) => {
         await prisma.bankReceipt.create({
           data: {
             voucherNo: await generateBankReceiptVoucher(
-        Number(req.body.companyId),
-        Number(req.body.financialYearId)
-      ),
+              Number(req.body.companyId),
+              Number(req.body.financialYearId),
+            ),
             date: new Date(),
 
             companyId: Number(req.body.companyId),
@@ -560,7 +578,7 @@ export const getLeadPayments = async (req: Request, res: Response) => {
     // ==========================================
     // NORMALIZE INTO ONE LIST (payment mode included)
     // ==========================================
-        // ==========================================
+    // ==========================================
     // NORMALIZE INTO ONE LIST (payment mode + createdAt included)
     // ==========================================
     let combined = [
@@ -588,7 +606,8 @@ export const getLeadPayments = async (req: Request, res: Response) => {
 
     // Oldest first, taaki running balance sahi order mein calculate ho
     combined = combined.sort(
-      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+      (a, b) =>
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
     );
 
     const invoiceAmount = lead.order
@@ -812,13 +831,12 @@ export const generateOrderBillPdf = async (req: Request, res: Response) => {
 
     // RTO
 
-    const rtoTaxable = Number(lead.showroomVariant?.rtoCharge) || 0;
+    // RTO (customer type wise, final amount)
 
-    const rtoTaxPercent = Number(lead.showroomVariant?.rtoTaxPercent) || 0;
-
-    const rtoTaxAmount = (rtoTaxable * rtoTaxPercent) / 100;
-
-    const rtoTotal = rtoTaxable + rtoTaxAmount;
+    const rtoTotal = getRtoChargeByType(
+      lead.showroomVariant,
+      lead.customerType,
+    );
 
     // ACCESSORIES
 
@@ -985,21 +1003,19 @@ export const generateOrderBillPdf = async (req: Request, res: Response) => {
           /* Company Header - Red Theme */
 .header-section {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  align-items: stretch;
   border: 1px solid #000;
-  padding: 5px;
   margin-bottom: 5px;
 }
 
-.company-left {
-  width: 75%;
-}
-
-.company-right {
-  width: 20%;
-  text-align: center;
-   margin-top: 10px;
+/* Logo: left side */
+.company-logo-box {
+  width: 22%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-right: 1px solid #000;   /* logo ke baad border */
 }
 
 .company-logo {
@@ -1008,30 +1024,52 @@ export const generateOrderBillPdf = async (req: Request, res: Response) => {
   object-fit: contain;
 }
 
+/* Details: border ke baad */
+.company-info {
+  flex: 1;
+  padding: 6px 10px;
+}
+
 .company-name {
   font-size: 14px;
   font-weight: bold;
+  color: #003399;       
 }
-
+.company-label {
+  font-weight: bold;
+  color: #003399;         
+}
 .company-details {
   font-size: 11px;
   line-height: 1.2;
   margin: 0;
 }
-          
+      .company-columns {
+  display: flex;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.company-col {
+  flex: 1;
+}
+
+.company-col-left {
+  flex: 1.4;     /* address lamba hota hai, isliye thoda wide */
+}    
           /* Title - Red Underline */
-          .title {
-            text-align: center;
-            font-size: 16pt;
-            font-weight: bold;
-            text-decoration: underline;
-            text-underline-offset: 3px;
-            text-decoration-color: #cc0000;
-            margin: 12px 0 18px 0;
-            letter-spacing: 1px;
-            color: #000000;
-            font-family: 'Times New Roman', serif;
-          }
+      .title {
+  text-align: center;
+  font-size: 16pt;
+  font-weight: bold;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #cc0000;
+  margin: 10px 0 8px 0;     /* changed */
+  letter-spacing: 1px;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif; 
+}
           
           /* Section Titles */
           .section-title {
@@ -1302,7 +1340,7 @@ export const generateOrderBillPdf = async (req: Request, res: Response) => {
           
           @media print {
             body { padding: 20px 30px; }
-            .company-name { color: #cc0000; }
+            .company-name { color: #003399; }
             .table-total .amount { color: #cc0000; }
             .amount-in-words { border-color: #cc0000; background: #fff5f5; }
           }
@@ -1310,43 +1348,55 @@ export const generateOrderBillPdf = async (req: Request, res: Response) => {
       </head>
       <body>
         <!-- Company Header -->
-        <div class="title">QUOTATION / PROGRAMA INVOICE</div>
+                <!-- Company Header: logo | border | details -->
         <div class="header-section">
 
-  <div class="company-left">
-    <div class="company-name">
-      ${company?.companyName || ""}
-    </div>
+          <div class="company-logo-box">
+            ${logoUrl ? `<img src="${logoUrl}" class="company-logo" />` : ""}
+          </div>
 
-    <div class="company-details">
-      ${company?.addressLine1 || ""}
-      ${company?.addressLine2 || ""}
-    </div>
+                          <div class="company-info">
+            <div class="company-name">
+              ${company?.companyName || ""}
+            </div>
 
-    <div class="company-details">
-      ${company?.city || ""}, ${company?.state || ""}
-      - ${company?.pincode || ""}
-    </div>
+            <div class="company-columns">
 
-    <div class="company-details">
-      Mob: ${company?.mobileNumber || ""}
-    </div>
+              <!-- Left: Address + Mobile -->
+              <div class="company-col company-col-left">
+                <div class="company-details">
+                  <span class="company-label">Address:</span>
+                  ${company?.addressLine1 || ""}
+                  ${company?.city || ""}, ${company?.state || ""}
+                  - ${company?.pincode || ""}
+                </div>
 
-    <div class="company-details">
-      Email: ${company?.email || ""}
-    </div>
+                <div class="company-details">
+                  <span class="company-label">Mobile:</span>
+                  ${company?.mobileNumber || ""}
+                </div>
+              </div>
 
-    <div class="company-details">
-      GST: ${company?.gstNumber || ""}
-    </div>
-  </div>
+              <!-- Right: Email + GST -->
+              <div class="company-col">
+                <div class="company-details">
+                  <span class="company-label">Email:</span>
+                  ${company?.email || ""}
+                </div>
 
- <div class="company-right">
-  ${logoUrl ? `<img src="${logoUrl}" class="company-logo" />` : ""}
-</div>
+                <div class="company-details">
+                  <span class="company-label">GST:</span>
+                  ${company?.gstNumber || ""}
+                </div>
+              </div>
 
-</div>
+            </div>
+          </div>
+
         </div>
+
+        <!-- Title (company section ke neeche) -->
+        <div class="title">QUOTATION / PROGRAMA INVOICE</div>
 
         <!-- Title -->
        
@@ -1616,6 +1666,7 @@ export const updateQuotation = async (
       modelId,
       showroomVariantId,
       colourId,
+      customerType,
       selectedAccessories = [],
     } = req.body;
 
@@ -1641,6 +1692,7 @@ export const updateQuotation = async (
         quotationRevision: true,
         branchId: true,
         teamLeadId: true,
+        customerType: true,
       },
     });
 
@@ -1741,11 +1793,17 @@ export const updateQuotation = async (
     // RTO WITH TAX
     // =========================
 
-    const rtoTaxable = Number(selectedShowroomVariant.rtoCharge) || 0;
+    // =========================
+    // RTO (customer type wise, final amount)
+    // =========================
 
-    const rtoTaxPercent = Number(selectedShowroomVariant.rtoTaxPercent) || 0;
+    // Frontend se naya type aaya to wo, warna lead ka purana type
+    const finalCustomerType = customerType || existingLead.customerType;
 
-    const rtoAmount = rtoTaxable + (rtoTaxable * rtoTaxPercent) / 100;
+    const rtoAmount = getRtoChargeByType(
+      selectedShowroomVariant,
+      finalCustomerType,
+    );
 
     // =========================
     // ONLY TOGGLE-ON ACCESSORIES
@@ -1779,7 +1837,7 @@ export const updateQuotation = async (
           showroomVariantId: Number(showroomVariantId),
 
           colourId: Number(colourId),
-
+          customerType: finalCustomerType,
           quotationRevision: nextRevision,
         },
 
