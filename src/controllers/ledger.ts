@@ -1228,6 +1228,7 @@ export const buildLedgerTransactions = async (accountId: number) => {
         cashAccount: true,
         oppAccount: true,
         lead: true,
+        implementLead: true,
       },
     }),
     prisma.bankReceipt.findMany({
@@ -1238,6 +1239,7 @@ export const buildLedgerTransactions = async (accountId: number) => {
         bankAccount: true,
         oppAccount: true,
         lead: true,
+        implementLead: true,
       },
     }),
     prisma.lead.findMany({
@@ -1425,7 +1427,7 @@ export const buildLedgerTransactions = async (accountId: number) => {
       createdAt: item.createdAt,
       date: item.date,
       voucherNo: item.voucherNo,
-      billNo: item.lead?.quotationNo || "-",
+      billNo: item.implementLead?.quotationNo || item.lead?.quotationNo || "-",
       type: item.type, // CR / LCR
       particulars: isCash
         ? item.oppAccount?.accountName
@@ -1446,7 +1448,7 @@ export const buildLedgerTransactions = async (accountId: number) => {
       createdAt: item.createdAt,
       date: item.date,
       voucherNo: item.voucherNo,
-      billNo: item.lead?.quotationNo || "-",
+      billNo: item.implementLead?.quotationNo || item.lead?.quotationNo || "-",
       type: item.type, // BR / LBR / JBR
       particulars: isBank
         ? item.oppAccount?.accountName

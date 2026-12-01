@@ -59,7 +59,9 @@ import implementModelRoutes from "./routes/implementModel.js";
 import implementVariantRoutes from "./routes/implementVariant.js";
 import implementColourRoutes from "./routes/implementColour.js";
 import implementPurchaseRoutes from "./routes/implementPurchase.js";
-
+import  implementLeadRoutes  from "./routes/implementLead.js";
+import implementFollowUpRoutes from "./routes/implementFollowUpRoutes.js";
+import implementTestdriveRoutes from "./routes/implementTestDriveRoutes.js";
 const router = Router();
 
 router.use("/auth", authRoutes);
@@ -122,4 +124,7 @@ router.use("/implement-model", implementModelRoutes);
 router.use("/implement-variant", implementVariantRoutes);
 router.use("/implement-colour", implementColourRoutes);
 router.use("/implement-purchase", implementPurchaseRoutes);
+router.use("/implement-leads", implementLeadRoutes);
+router.use("/implement-followup", implementFollowUpRoutes);
+router.use("/implement-test-drives", implementTestdriveRoutes);
 export default router;

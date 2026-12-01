@@ -1,6 +1,42 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
+const toNum = (v: any, fallback = 0) =>
+  v === undefined || v === null || v === "" ? fallback : Number(v);
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Sales = Ex-Showroom(+GST) + Insurance(+GST) + RTO (sirf select kiya ho tab)
+// RTO = (Ex-Showroom + GST) x RTO %
+const buildPricing = (src: any) => {
+  const purPrice = toNum(src.purPrice);
+  const purTaxPercent = toNum(src.purTaxPercent, 18);
+  const exShowroomPrice = toNum(src.exShowroomPrice);
+  const exShowroomTaxPercent = toNum(src.exShowroomTaxPercent, 18);
+  const insurance = toNum(src.insurance);
+  const insuranceTaxPercent = toNum(src.insuranceTaxPercent, 18);
+
+  const rtoSelected =
+    src.rtoTaxPercent !== undefined &&
+    src.rtoTaxPercent !== null &&
+    src.rtoTaxPercent !== "";
+  const rtoTaxPercent = rtoSelected ? Number(src.rtoTaxPercent) : null;
+
+  const exWithTax = exShowroomPrice + (exShowroomPrice * exShowroomTaxPercent) / 100;
+  const insWithTax = insurance + (insurance * insuranceTaxPercent) / 100;
+  const rtoCharge = rtoSelected ? round2((exWithTax * rtoTaxPercent!) / 100) : null;
+
+  return {
+    purPrice,
+    purTaxPercent,
+    exShowroomPrice,
+    exShowroomTaxPercent,
+    insurance,
+    insuranceTaxPercent,
+    rtoTaxPercent,
+    rtoCharge,
+    salesPrice: round2(exWithTax + insWithTax + (rtoCharge ?? 0)),
+  };
+};
 // 1. CREATE
 export const createImplementVariant = async (req: Request, res: Response) => {
   try {
@@ -31,6 +67,7 @@ export const createImplementVariant = async (req: Request, res: Response) => {
         brandId: Number(brandId),
         modelId: Number(modelId),
         status: status || "ACTIVE",
+          ...buildPricing(req.body),
       },
       include: { category: true, brand: true, model: true },
     });
@@ -94,6 +131,13 @@ export const updateImplementVariant = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     const { variantName, categoryId, brandId, modelId, status } = req.body;
 
+    const existing = await prisma.implementVariant.findUnique({ where: { id } });
+    if (!existing) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Variant not found" });
+    }
+
     const variant = await prisma.implementVariant.update({
       where: { id },
       data: {
@@ -102,6 +146,7 @@ export const updateImplementVariant = async (req: Request, res: Response) => {
         brandId: Number(brandId),
         modelId: Number(modelId),
         status,
+        ...buildPricing({ ...existing, ...req.body }),
       },
       include: { category: true, brand: true, model: true },
     });
