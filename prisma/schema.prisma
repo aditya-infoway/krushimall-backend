@@ -945,7 +945,7 @@ model ImplementLead {
   chequeClearDate DateTime?
 
   quotationGrandTotal Float @default(0)
-  quotationRevision   Int   @default(0)
+
 
   companyId       Int?
   financialYearId Int?
@@ -964,7 +964,8 @@ model ImplementLead {
   executive     Employee?      @relation("ImplementLeadExecutive", fields: [executiveId], references: [id])
   customer      Account?       @relation("ImplementLeadCustomer", fields: [customerId], references: [id])
   account       Account?       @relation("ImplementLeadAccount", fields: [accountId], references: [id])
-
+  followUpStatus String?         
+  followUps      ImplementFollowUp[]
   profession          Profession?    @relation(fields: [professionId], references: [id])
   enquiryTypeMaster   EnquiryType?   @relation(fields: [enquiryTypeId], references: [id])
   enquirySourceMaster EnquirySource? @relation(fields: [enquirySourceId], references: [id])
@@ -975,7 +976,9 @@ model ImplementLead {
   implementModel    ImplementModel?    @relation(fields: [implementModelId], references: [id])
   implementVariant  ImplementVariant?  @relation(fields: [implementVariantId], references: [id])
   implementColour   ImplementColour?   @relation(fields: [implementColourId], references: [id])
-
+  implementTestDrives ImplementTestDrive[]
+  quotationRevision   Int  @default(0)
+quotationHistories  ImplementQuotationHistory[]
   cashReceipts CashReceipt[]
   bankReceipts BankReceipt[]
 
@@ -1561,6 +1564,8 @@ model Branch {
   contras      Contra[]      @relation("ContraBranch")
   followUps    FollowUp[]    @relation("FollowUpBranch")
 implementLeads ImplementLead[]
+implementTestDrives ImplementTestDrive[] @relation("ImplementTestDriveBranch")
+  implementFollowUps ImplementFollowUp[] @relation("ImplementFollowUpBranch")
   testDrives TestDrive[] @relation("TestDriveBranch")
   orders     Order[]
 
@@ -2951,6 +2956,7 @@ model ImplementCategory {
   colours     ImplementColour[]
    implements Implement[]
    implementLeads ImplementLead[]
+   implementTestDrives ImplementTestDrive[]
 }
 
 
@@ -2967,6 +2973,7 @@ model ImplementBrand {
   colours     ImplementColour[]
    implements Implement[]
    implementLeads ImplementLead[]
+   implementTestDrives ImplementTestDrive[]
   @@unique([brandName, categoryId])
 }
 
@@ -2985,6 +2992,7 @@ model ImplementModel {
   colours     ImplementColour[]
    implements Implement[]
    implementLeads ImplementLead[]
+   implementTestDrives ImplementTestDrive[]
   @@unique([brandId, modelName])
 }
 
@@ -2999,12 +3007,22 @@ model ImplementVariant {
   category    ImplementCategory @relation(fields: [categoryId], references: [id])
   brand       ImplementBrand    @relation(fields: [brandId], references: [id])
   model       ImplementModel    @relation(fields: [modelId], references: [id])
+   purPrice             Float   @default(0)
+  purTaxPercent        Float   @default(18)
+  exShowroomPrice      Float   @default(0)
+  exShowroomTaxPercent Float   @default(18)
+  insurance            Float   @default(0)
+  insuranceTaxPercent  Float   @default(18)
+  rtoTaxPercent        Float?  // null = RTO select nahi kiya
+  rtoCharge            Float?  // null = sales price me add nahi hoga
+  salesPrice           Float   @default(0)
   status      String           @default("ACTIVE")
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   colours     ImplementColour[]
    implements Implement[]
    implementLeads ImplementLead[]
+   implementTestDrives ImplementTestDrive[]
   @@unique([modelId, variantName])
 }
 
@@ -3026,6 +3044,7 @@ model ImplementColour {
   updatedAt   DateTime         @updatedAt
    implements Implement[]
    implementLeads ImplementLead[]
+   implementTestDrives ImplementTestDrive[]
   @@unique([variantId, colourName])
 }
 
@@ -3186,4 +3205,98 @@ model ImplementPurchaseItem {
   @@index([engineNo])
   @@index([serialNo])
   @@index([implementId])
+}
+model ImplementFollowUp {
+  id                   Int       @id @default(autoincrement())
+  leadId               Int
+  expectedPurchaseDate DateTime?
+  nextScheduledDate    DateTime?
+  callTime             String?
+  callResponse         String?
+  discussion           String?
+  followupCount        Int       @default(0)
+  createdType          String?
+  createdBy            String?
+  branchId             Int?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  lead   ImplementLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  branch Branch?       @relation("ImplementFollowUpBranch", fields: [branchId], references: [id])
+
+  @@index([leadId])
+  @@index([branchId])
+}
+
+model ImplementTestDrive {
+  id Int @id @default(autoincrement())
+
+  implementLeadId     Int
+  implementCategoryId Int
+  implementBrandId    Int
+  implementModelId    Int
+  implementVariantId  Int
+  implementColourId   Int
+
+  testDriveDate     DateTime
+  testDriveFromTime String
+  testDriveToTime   String
+  duration          String
+
+  vehicleSpeedometerRunning String
+  licenceNo                 String
+
+  feedback         String
+  remarks          String?
+  placeOfTestDrive String
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  createdBy   String?
+  createdType String?
+
+  branchId   Int?
+  teamLeadId Int?
+
+  implementLead     ImplementLead     @relation(fields: [implementLeadId], references: [id])
+  implementCategory ImplementCategory @relation(fields: [implementCategoryId], references: [id])
+  implementBrand    ImplementBrand    @relation(fields: [implementBrandId], references: [id])
+  implementModel    ImplementModel    @relation(fields: [implementModelId], references: [id])
+  implementVariant  ImplementVariant  @relation(fields: [implementVariantId], references: [id])
+  implementColour   ImplementColour   @relation(fields: [implementColourId], references: [id])
+  branch            Branch?           @relation("ImplementTestDriveBranch", fields: [branchId], references: [id])
+
+  @@index([branchId])
+  @@index([teamLeadId])
+  @@index([implementLeadId])
+}
+model ImplementQuotationHistory {
+  id            Int      @id @default(autoincrement())
+  leadId        Int
+  quotationNo   String
+  revisionNo    Int
+
+  // Us waqt ke selections (naam snapshot, taaki master badalne par history na badle)
+  categoryName  String?
+  brandName     String?
+  modelName     String?
+  variantName   String?
+  colourName    String?
+  variantId     Int?
+  colourId      Int?
+
+  rtoAmount     Float?
+  grandTotal    Float
+
+  updatedBy     String?
+  createdById   Int?
+  createdType   String?
+  branchId      Int?
+  teamLeadId    Int?
+  createdAt     DateTime @default(now())
+
+  lead ImplementLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
 }

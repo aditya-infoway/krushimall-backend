@@ -7,20 +7,26 @@ import {
   getImplementLeads,
   getImplementLeadById,
   deleteImplementLead,
+  updateImplementQuotation,
+  getImplementQuotationHistoryList,
+  getImplementQuotationHistoryByLeadId,
+  getImplementLeadPayments
 } from "../controllers/implementLeadController.js";
+import { generateImplementQuotationPdf } from "../controllers/implementQuotationPdf.js";
 
 const router = Router();
 
 // Create (lead jaisa: verifyToken)
 router.post("/", verifyToken, createImplementLead);
-
-// List
 router.get("/", verifyAnyToken, getImplementLeads);
 
-// Single lead
-router.get("/:id", verifyAnyToken, getImplementLeadById);
+router.get("/quotation-history", verifyAnyToken, getImplementQuotationHistoryList);
+router.get("/quotation-history/:id", verifyAnyToken, getImplementQuotationHistoryByLeadId);
+router.get("/:id/payments", verifyAnyToken, getImplementLeadPayments);
+router.get("/:id/Quotation", generateImplementQuotationPdf);
+router.put("/:id/quotation", verifyToken, updateImplementQuotation);
 
-// Delete
+router.get("/:id", verifyAnyToken, getImplementLeadById);
 router.delete("/:id", verifyToken, deleteImplementLead);
 
 export default router;
