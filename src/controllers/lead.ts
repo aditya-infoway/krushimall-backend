@@ -2433,6 +2433,72 @@ export const getBookingBalance = async (req: Request, res: Response) => {
     });
   }
 };
+// export const getLeadsForCashReceipt = async (req: Request, res: Response) => {
+//   try {
+//     const user = (req as any).user;
+
+//     const whereClause: any = {};
+//     if (user?.role?.toUpperCase() === "BRANCH") {
+//       whereClause.branchId = Number(user.branchId);
+//     }
+//     if (user?.role?.toUpperCase() === "SALES EXECUTIVE") {
+//       whereClause.executiveId = Number(user.id);
+//     }
+
+//     const leads = await prisma.lead.findMany({
+//       where: whereClause,
+//       include: {
+//         customer: true,
+//         cashReceipts: { select: { amount: true } },
+//         bankReceipts: { select: { amount: true } },
+//         quotationHistories: {
+//           orderBy: { revisionNo: "desc" },
+//           take: 1,
+//           select: { grandTotal: true },
+//         },
+//         order: {
+//           select: { invoiceAmount: true },
+//         },
+//       },
+//       orderBy: { createdAt: "desc" },
+//     });
+
+//     // ==========================================
+//     // SIRF WOH LEADS JINME ABHI PAYMENT PENDING HAI
+//     // invoiceAmount - receivedAmount > 0
+//     // ==========================================
+//     const pendingLeads = leads.filter((lead) => {
+//       const invoiceAmount = lead.order
+//         ? Number(lead.order.invoiceAmount || 0)
+//         : Number(
+//             lead.quotationHistories?.[0]?.grandTotal ??
+//               lead.quotationGrandTotal ??
+//               0,
+//           );
+
+//       const receivedAmount =
+//         lead.cashReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0) +
+//         lead.bankReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+
+//       const pendingAmount = invoiceAmount - receivedAmount;
+
+//       return pendingAmount > 0;
+//     });
+
+//     return res.json({
+//       success: true,
+//       data: pendingLeads,
+//     });
+//   } catch (error) {
+//     console.error("GET LEADS FOR CASH RECEIPT ERROR:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch leads",
+//     });
+//   }
+// };
+
+
 export const getLeadsForCashReceipt = async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
@@ -2466,24 +2532,30 @@ export const getLeadsForCashReceipt = async (req: Request, res: Response) => {
     // ==========================================
     // SIRF WOH LEADS JINME ABHI PAYMENT PENDING HAI
     // invoiceAmount - receivedAmount > 0
+    // pendingAmount response me bhi bhejte hain (dropdown me dikhane ke liye)
     // ==========================================
-    const pendingLeads = leads.filter((lead) => {
-      const invoiceAmount = lead.order
-        ? Number(lead.order.invoiceAmount || 0)
-        : Number(
-            lead.quotationHistories?.[0]?.grandTotal ??
-              lead.quotationGrandTotal ??
-              0,
-          );
+    const pendingLeads = leads
+      .map((lead) => {
+        const invoiceAmount = lead.order
+          ? Number(lead.order.invoiceAmount || 0)
+          : Number(
+              lead.quotationHistories?.[0]?.grandTotal ??
+                lead.quotationGrandTotal ??
+                0,
+            );
 
-      const receivedAmount =
-        lead.cashReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0) +
-        lead.bankReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+        const receivedAmount =
+          lead.cashReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0) +
+          lead.bankReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0);
 
-      const pendingAmount = invoiceAmount - receivedAmount;
-
-      return pendingAmount > 0;
-    });
+        return {
+          ...lead,
+          invoiceAmount,
+          receivedAmount,
+          pendingAmount: Math.max(invoiceAmount - receivedAmount, 0),
+        };
+      })
+      .filter((lead) => lead.pendingAmount > 0);
 
     return res.json({
       success: true,
