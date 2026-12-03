@@ -4,7 +4,7 @@ import { generateCashReceiptVoucher } from "../utils/generateCashReceiptVoucher.
 import ExcelJS from "exceljs";
 import puppeteer from "puppeteer";
 import { getFileUrl } from "../utils/getFileUrl.js";
-
+import { getPendingReceiptAmount } from "../utils/getPendingReceiptAmount.js";
 // ==========================
 // Get All Cash Payments
 // ==========================
@@ -118,6 +118,7 @@ export const createCashReceipt = async (
       cashAccountId,
       oppAccountId,
       leadId,
+      implementLeadId,
       amount,
       narration,
     } = req.body;
@@ -125,6 +126,14 @@ export const createCashReceipt = async (
     if (!financialYearId) {
       res.status(400).json({
         message: "Financial Year is required",
+      });
+      return;
+    }
+
+    // Tractor lead aur implement lead dono ek saath nahi ho sakte
+    if (leadId && implementLeadId) {
+      res.status(400).json({
+        message: "Select either a lead or an implement lead, not both",
       });
       return;
     }
@@ -141,7 +150,30 @@ export const createCashReceipt = async (
       });
       return;
     }
+    // Pending Amount Validation
+    if (leadId || implementLeadId) {
+      const pendingAmount = await getPendingReceiptAmount(prisma, {
+        leadId: leadId ? Number(leadId) : null,
+        implementLeadId: implementLeadId ? Number(implementLeadId) : null,
+      });
 
+      if (
+        pendingAmount === null ||
+        !Number.isFinite(Number(amount)) ||
+        Number(amount) <= 0 ||
+        Number(amount) > pendingAmount
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            pendingAmount === null
+              ? "Unable to calculate pending amount"
+              : `Receipt amount cannot exceed pending amount of ₹${pendingAmount.toFixed(2)}`,
+          pendingAmount,
+        });
+        return;
+      }
+    }
     const voucherNo = await generateCashReceiptVoucher(
       Number(companyId),
       Number(financialYearId),
@@ -158,6 +190,7 @@ export const createCashReceipt = async (
           cashAccountId: Number(cashAccountId),
           oppAccountId: Number(oppAccountId),
           leadId: leadId ? Number(leadId) : null,
+          implementLeadId: implementLeadId ? Number(implementLeadId) : null,
           amount: Number(amount),
           narration,
           createdById: isEmployee ? Number(user.id) : null,
@@ -207,6 +240,7 @@ export const updateCashReceipt = async (
       oppAccountId,
 
       leadId,
+      implementLeadId,
       amount,
       narration,
     } = req.body;
@@ -221,6 +255,7 @@ export const updateCashReceipt = async (
         cashAccountId: Number(cashAccountId),
         oppAccountId: Number(oppAccountId),
         leadId: leadId ? Number(leadId) : null,
+        implementLeadId: implementLeadId ? Number(implementLeadId) : null,
         amount: Number(amount),
         narration,
       },
@@ -419,8 +454,19 @@ export const printCashReceipt = async (
 
     const company = await prisma.company.findFirst();
 
-    // Prefer the lead's customer details when this receipt came from a lead
-    const receiver: any = receipt.lead?.customer || receipt.oppAccount;
+    // Implement lead se bani receipt ho to uska customer (relation par depend nahi karte)
+    let implementLeadCustomer: any = null;
+    if (receipt.implementLeadId) {
+      const implementLead = await prisma.implementLead.findUnique({
+        where: { id: Number(receipt.implementLeadId) },
+        include: { customer: true },
+      });
+      implementLeadCustomer = implementLead?.customer ?? null;
+    }
+
+    // Lead / implement lead ka customer pehle, warna opp account
+    const receiver: any =
+      receipt.lead?.customer || implementLeadCustomer || receipt.oppAccount;
 
     const formatCurrency = (amount: number) => {
       return (
@@ -790,6 +836,86 @@ export const printCashReceipt = async (
       success: false,
       message: "Failed to generate receipt PDF",
       error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+};
+// ==========================
+// Implement leads jinka payment pending hai (Cash Receipt dropdown ke liye)
+// Pending = quotationGrandTotal - (cash receipts + bank receipts)
+// ==========================
+export const getPendingImplementLeads = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    const user = (req as any).user;
+    const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
+
+    const where: any = {};
+    if (role === "BRANCH") where.branchId = Number(user.branchId);
+    else if (role === "SALES_EXECUTIVE") where.executiveId = Number(user.id);
+    else if (role === "TEAM_LEAD") where.teamLeadId = Number(user.id);
+    // Admin: no filter
+
+    const leads = await prisma.implementLead.findMany({
+      where,
+      select: {
+        id: true,
+        quotationNo: true,
+        quotationGrandTotal: true,
+        customer: {
+          select: { id: true, accountName: true, mobile: true },
+        },
+      },
+      orderBy: { id: "desc" },
+    });
+
+    const ids = leads.map((l) => l.id);
+
+    const [cashSums, bankSums] = await Promise.all([
+      prisma.cashReceipt.groupBy({
+        by: ["implementLeadId"],
+        where: { implementLeadId: { in: ids } },
+        _sum: { amount: true },
+      }),
+      prisma.bankReceipt.groupBy({
+        by: ["implementLeadId"],
+        where: { implementLeadId: { in: ids } },
+        _sum: { amount: true },
+      }),
+    ]);
+
+    const receivedMap = new Map<number, number>();
+    for (const row of [...cashSums, ...bankSums]) {
+      if (row.implementLeadId === null) continue;
+      receivedMap.set(
+        row.implementLeadId,
+        (receivedMap.get(row.implementLeadId) || 0) +
+          Number(row._sum.amount || 0),
+      );
+    }
+
+    const data = leads
+      .map((lead) => {
+        const totalAmount = Number(lead.quotationGrandTotal) || 0;
+        const totalReceived = receivedMap.get(lead.id) || 0;
+        return {
+          id: lead.id,
+          quotationNo: lead.quotationNo,
+          customer: lead.customer,
+          totalAmount,
+          totalReceived,
+          pendingAmount: Math.max(totalAmount - totalReceived, 0),
+        };
+      })
+      .filter((lead) => lead.pendingAmount > 0);
+
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error("GET PENDING IMPLEMENT LEADS ERROR:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch pending implement leads",
     });
   }
 };

@@ -9,34 +9,30 @@ import {
   exportBankReceiptExcel,
   printBankReceipt,
 } from "../controllers/bankReceipt.js";
+import { getPendingImplementLeads } from "../controllers/cashReceipt.js";
 import { verifyToken } from "../middleware/middleware.js";
 
 const router = Router();
 
-
-
 // Generate Voucher No.
-router.get("/voucher",  getBankReceiptVoucher);
+router.get("/voucher", getBankReceiptVoucher);
+
+// Implement leads jinka payment pending hai (/:id se pehle)
+router.get("/implement-leads/pending", verifyToken, getPendingImplementLeads);
 
 // Get All
 router.get("/", verifyToken, getBankReceipt);
 
+// Export (/:id se pehle)
+router.get("/export/excel", verifyToken, exportBankReceiptExcel);
+
 // Get By Id
 router.get("/:id", verifyToken, getBankReceiptById);
 
-// Create
+// Create / Update / Delete
 router.post("/", verifyToken, createBankReceipt);
-
-// Update
 router.put("/:id", verifyToken, updateBankReceipt);
-
-// Delete
 router.delete("/:id", verifyToken, deleteBankReceipt);
-router.get(
-  "/export/excel",
-  verifyToken,
-  exportBankReceiptExcel
-);
 
 router.get("/:id/print", verifyToken, printBankReceipt);
 
