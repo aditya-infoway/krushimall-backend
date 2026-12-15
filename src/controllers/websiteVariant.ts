@@ -48,7 +48,7 @@ export const createWebsiteVariant = async (req: Request, res: Response) => {
       message: "Failed to create Website Variant",
     });
   }
-};
+};   
 
 // export const getWebsiteVariants = async (req: Request, res: Response) => {
 //   try {

@@ -62,6 +62,7 @@ import implementPurchaseRoutes from "./routes/implementPurchase.js";
 import  implementLeadRoutes  from "./routes/implementLead.js";
 import implementFollowUpRoutes from "./routes/implementFollowUpRoutes.js";
 import implementTestdriveRoutes from "./routes/implementTestDriveRoutes.js";
+import implementVariantMasterRoutes from "./routes/implementvariantmaster.js";
 const router = Router();
 
 router.use("/auth", authRoutes);
@@ -127,4 +128,5 @@ router.use("/implement-purchase", implementPurchaseRoutes);
 router.use("/implement-leads", implementLeadRoutes);
 router.use("/implement-followup", implementFollowUpRoutes);
 router.use("/implement-test-drives", implementTestdriveRoutes);
+router.use("/implement-variant-master", implementVariantMasterRoutes);
 export default router;

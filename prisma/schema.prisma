@@ -299,7 +299,12 @@ model WebsiteVariant {
   customColorCode           String?
   availableStates           Json?
   availableDistricts        Json?
-  availableDealers          Json?
+  availableDealers          Json?     
+  dealerName                String?
+  dealerMobile              String?
+  dealerEmail               String?
+  dealerGstNo               String?
+  dealerAddress             String?
   stockStatus               String?
   seoTitle                  String?
   seoUrl                    String?
@@ -2957,6 +2962,7 @@ model ImplementCategory {
    implements Implement[]
    implementLeads ImplementLead[]
    implementTestDrives ImplementTestDrive[]
+     variantMasters ImplementVariantMaster[]
 }
 
 
@@ -2974,6 +2980,7 @@ model ImplementBrand {
    implements Implement[]
    implementLeads ImplementLead[]
    implementTestDrives ImplementTestDrive[]
+     variantMasters ImplementVariantMaster[]
   @@unique([brandName, categoryId])
 }
 
@@ -2993,6 +3000,7 @@ model ImplementModel {
    implements Implement[]
    implementLeads ImplementLead[]
    implementTestDrives ImplementTestDrive[]
+     variantMasters ImplementVariantMaster[]
   @@unique([brandId, modelName])
 }
 
@@ -3000,6 +3008,7 @@ model ImplementModel {
 
 model ImplementVariant {
   id          Int              @id @default(autoincrement())
+  variantId Int?
   variantName String
   categoryId  Int
   brandId     Int
@@ -3023,10 +3032,30 @@ model ImplementVariant {
    implements Implement[]
    implementLeads ImplementLead[]
    implementTestDrives ImplementTestDrive[]
+   variant ImplementVariantMaster? @relation( fields: [variantId],references: [id])
   @@unique([modelId, variantName])
 }
 
+model ImplementVariantMaster {
+  id          Int      @id @default(autoincrement())
+  categoryId  Int
+  brandId     Int
+  modelId     Int
+  variantCode String   @unique
+  variantName String
+  image       String?
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
+  category ImplementCategory @relation(fields: [categoryId], references: [id])
+  brand    ImplementBrand    @relation(fields: [brandId], references: [id])
+  model    ImplementModel    @relation(fields: [modelId], references: [id])
+implementVariants ImplementVariant[]
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([modelId])
+}
 model ImplementColour {
   id          Int              @id @default(autoincrement())
   colourName  String
