@@ -19,7 +19,7 @@ const serverError = (res: Response, error: unknown) => {
 const validateHierarchy = async (
   categoryId: number,
   brandId: number,
-  modelId: number
+  modelId: number,
 ): Promise<string | null> => {
   const brand = await prisma.implementBrand.findUnique({
     where: { id: brandId },
@@ -40,7 +40,7 @@ const validateHierarchy = async (
 
 export const createImplementVariantMaster = async (
   req: Request,
-  res: Response
+  res: Response,
 ) => {
   try {
     const { categoryId, brandId, modelId, variantCode, variantName, status } =
@@ -49,12 +49,15 @@ export const createImplementVariantMaster = async (
     if (!categoryId || !brandId || !modelId || !variantCode || !variantName) {
       return res.status(400).json({
         success: false,
-        message: "Category, Brand, Model, Variant Code and Variant Name are required",
+        message:
+          "Category, Brand, Model, Variant Code and Variant Name are required",
       });
     }
 
-    const existing = await prisma.implementVariantMaster.findUnique({
-      where: { variantCode },
+    const code = String(variantCode).trim();
+
+    const existing = await prisma.implementVariantMaster.findFirst({
+      where: { variantCode: { equals: code, mode: "insensitive" } },
     });
 
     if (existing) {
@@ -67,7 +70,7 @@ export const createImplementVariantMaster = async (
     const hierarchyError = await validateHierarchy(
       Number(categoryId),
       Number(brandId),
-      Number(modelId)
+      Number(modelId),
     );
     if (hierarchyError) {
       return res.status(400).json({ success: false, message: hierarchyError });
@@ -96,7 +99,7 @@ export const createImplementVariantMaster = async (
 
 export const updateImplementVariantMaster = async (
   req: Request,
-  res: Response
+  res: Response,
 ) => {
   try {
     const id = Number(req.params.id);
@@ -115,9 +118,19 @@ export const updateImplementVariantMaster = async (
       });
     }
 
+    if (!categoryId || !brandId || !modelId || !variantCode || !variantName) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Category, Brand, Model, Variant Code and Variant Name are required",
+      });
+    }
+
+    const code = String(variantCode).trim();
+
     const existingCode = await prisma.implementVariantMaster.findFirst({
       where: {
-        variantCode,
+        variantCode: { equals: code, mode: "insensitive" },
         NOT: { id },
       },
     });
@@ -132,7 +145,7 @@ export const updateImplementVariantMaster = async (
     const hierarchyError = await validateHierarchy(
       Number(categoryId),
       Number(brandId),
-      Number(modelId)
+      Number(modelId),
     );
     if (hierarchyError) {
       return res.status(400).json({ success: false, message: hierarchyError });
@@ -162,7 +175,7 @@ export const updateImplementVariantMaster = async (
 
 export const getImplementVariantMasters = async (
   req: Request,
-  res: Response
+  res: Response,
 ) => {
   try {
     const variants = await prisma.implementVariantMaster.findMany({
@@ -178,7 +191,7 @@ export const getImplementVariantMasters = async (
 
 export const getImplementVariantMasterById = async (
   req: Request,
-  res: Response
+  res: Response,
 ) => {
   try {
     const variant = await prisma.implementVariantMaster.findUnique({
@@ -201,7 +214,7 @@ export const getImplementVariantMasterById = async (
 
 export const deleteImplementVariantMaster = async (
   req: Request,
-  res: Response
+  res: Response,
 ) => {
   try {
     await prisma.implementVariantMaster.delete({

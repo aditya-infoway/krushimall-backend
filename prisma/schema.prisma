@@ -2721,7 +2721,7 @@ model CouponUsage {
 model EquipmentVariant {
   id        Int      @id @default(autoincrement())
 
-   enquiries EquipmentEnquiry[]
+  enquiries EquipmentEnquiry[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2733,7 +2733,6 @@ model EquipmentVariant {
   displayName String?
 
   vendorId Int?
-  // No relation for now - just store the IDs
 
   createdById Int?
   createdBy   String?
@@ -2741,7 +2740,7 @@ model EquipmentVariant {
   productName String?
 
   // ==========================
-  // Equipment Classification (Store IDs only, no relations)
+  // Classification
   // ==========================
   categoryId  Int?
   brandId     Int?
@@ -2749,7 +2748,6 @@ model EquipmentVariant {
   modelYearId Int?
   variantId   Int?
 
-  // Store selected names as backup
   brand   String?
   model   String?
   variant String?
@@ -2795,41 +2793,38 @@ model EquipmentVariant {
   tankCapacity          Float?
   workingDepth          String?
 
-  // Thresher Specific
   threshingCapacity     String?
   cropType              String?
   drumSize              String?
   fanType               String?
   cleaningSystem        String?
 
-  // Rotavator Specific
   rotorRpm              Int?
 
-  // Sprayer Specific
   sprayWidth            String?
   pumpType              String?
   nozzleCount           Int?
   pressure              String?
 
   // ==========================
-  // Equipment Condition
+  // Condition
   // ==========================
   overallCondition      String?
   oilLeakage            String?
   workingCondition      String?
 
-  mechanical            Json?  // Store as JSON
-  electrical            Json?  // Store as JSON
+  mechanical            Json?
+  electrical            Json?
 
   // ==========================
   // Parts & Attachments
   // ==========================
-  partsCondition        Json?  // Store as JSON
-  attachments           Json?  // Store as JSON
+  partsCondition        Json?
+  attachments           Json?
   otherAttachmentName   String?
   lastServiceDate       DateTime?
   majorRepair           String?
-  partsReplaced         Json?  // Store as JSON
+  partsReplaced         Json?
   accidentDamage        String?
   floodDamage           String?
 
@@ -2856,24 +2851,24 @@ model EquipmentVariant {
   // ==========================
   // Media - Images
   // ==========================
-  frontView     String?
-  leftView      String?
-  rightView     String?
-  rearView      String?
-  mainEquipment String?
-  workingMechanism String?
-  controlPanel  String?
-  serialNumberImage String?
-  attachmentsImage String?
-  tyresWheels   String?
+  frontView            String?
+  leftView             String?
+  rightView            String?
+  rearView             String?
+  mainEquipment        String?
+  workingMechanism     String?
+  controlPanel         String?
+  serialNumberImage    String?
+  attachmentsImage     String?
+  tyresWheels          String?
 
   // ==========================
   // Videos
   // ==========================
-  walkaroundVideo      String?
-  workingVideo         String?
-  machineStartVideo    String?
-  ptoWorkingVideo      String?
+  walkaroundVideo       String?
+  workingVideo          String?
+  machineStartVideo     String?
+  ptoWorkingVideo       String?
   hydraulicWorkingVideo String?
 
   // ==========================
@@ -2893,14 +2888,78 @@ model EquipmentVariant {
   enquiryCount  Int     @default(0)
 
   // ==========================
-  // Highlights (if needed)
+  // Highlights
   // ==========================
   highlight1    String?
   highlight2    String?
   highlight3    String?
   highlight4    String?
   highlight5    String?
-    wishlistedBy Wishlist[]
+
+  wishlistedBy Wishlist[]
+
+  // ========================================================
+  // IMPLEMENT WEBSITE VARIANT FIELDS (new — optional)
+  // ========================================================
+  implementType        String?   // "thresher" | "rotavator" | ...
+  implementStatus      String?   // available / sold / pending ...
+  skuCode              String?
+  launchYear           String?
+  shortDescription     String?
+  isUpcoming           Boolean   @default(false)
+  variantCode          String?
+
+  // Dealer availability
+  availableStates      String[]  @default([])
+  availableDistricts   String[]  @default([])
+  dealerName           String?
+  dealerMobile         String?
+  dealerEmail          String?
+  dealerGstNo          String?
+  dealerAddress        String?
+  stockStatus          String?
+
+  // SEO
+  seoTitle             String?
+  seoUrl               String?
+  metaDescription      String?
+  keywords             String?
+
+  // Implement-specific specs
+  powerRequirement             String?
+  numberOfBladesTinesRotors    Int?
+
+  // Colors
+  redColor    Boolean @default(false)
+  blueColor   Boolean @default(false)
+  greenColor  Boolean @default(false)
+  orangeColor Boolean @default(false)
+  blackColor  Boolean @default(false)
+  whiteColor  Boolean @default(false)
+  customColor Boolean @default(false)
+  customColorName String?
+  customColorCode String?
+
+  // Price (implement)
+  exShowroomPrice  Float?
+  onRoadPrice      Float?
+  currency         String?
+  gst              Float?
+  tcsApplicable    String?
+  tcsPercentage    Float?
+  emiAvailable     String?
+  downPayment      Float?
+  offerPrice       Float?
+  fullAddress      String?
+
+  // Implement media extras
+  mainImplement     String?   // (equipment me mainEquipment hai; dono support)
+  additionalImage1  String?
+  additionalImage2  String?
+  additionalImage3  String?
+  additionalImage4  String?
+  additionalImage5  String?
+  brochure          String?
 }
 
 
