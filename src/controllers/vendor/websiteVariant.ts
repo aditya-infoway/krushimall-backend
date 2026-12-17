@@ -23,8 +23,11 @@ export const createWebsiteVariant = async (req: Request, res: Response) => {
       const source = await prisma.websiteVariant.findFirst({
         where: {
           id: Number(req.body.clonedFromId),
+
+          brandId: vendorAuth.brandId,
           vendorAdminId: { not: null },
           isCompleted: true,
+          status: "ACTIVE",
         },
         select: { id: true },
       });
@@ -71,7 +74,6 @@ export const getWebsiteVariants = async (req: Request, res: Response) => {
     const vendor = await prisma.webVendor.findUnique({
       where: {
         id: vendorAuth.vendorId,
-        
       },
     });
 
@@ -111,16 +113,28 @@ export const getWebsiteVariants = async (req: Request, res: Response) => {
     });
   }
 };
+
+
 // Auto mode dropdown ke liye: sirf is vendor ke apne, completed variants
 export const getSelectableWebsiteVariants = async (
   req: Request,
   res: Response,
 ) => {
   try {
+    const vendor = (req as any).vendor;
+
+    if (!vendor?.brandId) {
+      return res.status(400).json({
+        success: false,
+        message: "No brand assigned to your account. Please contact admin.",
+      });
+    }
     const variants = await prisma.websiteVariant.findMany({
       where: {
-        vendorAdminId: { not: null }, // sirf vendor admin ke bane hue
+        brandId: vendor.brandId,
+        vendorAdminId: { not: null },
         isCompleted: true,
+        status: "ACTIVE",
       },
       include: {
         category: true,
@@ -142,6 +156,8 @@ export const getSelectableWebsiteVariants = async (
     });
   }
 };
+
+
 // Get By Id
 export const getWebsiteVariantById = async (req: Request, res: Response) => {
   try {
@@ -365,7 +381,3 @@ export const deleteWebsiteVariant = async (req: Request, res: Response) => {
     });
   }
 };
-
-
-
-

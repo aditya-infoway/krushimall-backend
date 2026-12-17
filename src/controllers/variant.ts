@@ -1,10 +1,7 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 
-export const createVariant = async (
-  req: Request,
-  res: Response
-) => {
+export const createVariant = async (req: Request, res: Response) => {
   try {
     const {
       categoryId,
@@ -16,10 +13,10 @@ export const createVariant = async (
       status,
     } = req.body;
 
-    const existingVariant =
-      await prisma.variant.findUnique({
-        where: { variantCode },
-      });
+    // 🔒 scoped to Superadmin's own variant codes
+    const existingVariant = await prisma.variant.findFirst({
+      where: { vendorId: null, variantCode },
+    });
 
     if (existingVariant) {
       return res.status(400).json({
@@ -28,12 +25,11 @@ export const createVariant = async (
       });
     }
 
-    const image = req.file
-      ? `/uploads/${req.file.filename}`
-      : null;
+    const image = req.file ? `/uploads/${req.file.filename}` : null;
 
     const variant = await prisma.variant.create({
       data: {
+        vendorId: null, // 🔒 Superadmin-owned
         categoryId: Number(categoryId),
         brandId: Number(brandId),
         modelId: Number(modelId),
@@ -45,23 +41,17 @@ export const createVariant = async (
       },
     });
 
-    return res.status(201).json({
-      success: true,
-      data: variant,
-    });
+    return res.status(201).json({ success: true, data: variant });
   } catch (error) {
     console.error(error);
-
     return res.status(500).json({
       success: false,
       message: "Internal Server Error",
     });
   }
 };
-export const updateVariant = async (
-  req: Request,
-  res: Response
-) => {
+
+export const updateVariant = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
@@ -75,10 +65,10 @@ export const updateVariant = async (
       status,
     } = req.body;
 
-    const existingVariant =
-      await prisma.variant.findUnique({
-        where: { id },
-      });
+    // 🔒 only Superadmin's own variant
+    const existingVariant = await prisma.variant.findFirst({
+      where: { id, vendorId: null },
+    });
 
     if (!existingVariant) {
       return res.status(404).json({
@@ -87,13 +77,14 @@ export const updateVariant = async (
       });
     }
 
-    const existingCode =
-      await prisma.variant.findFirst({
-        where: {
-          variantCode,
-          NOT: { id },
-        },
-      });
+    // 🔒 scoped duplicate check (same vendor scope)
+    const existingCode = await prisma.variant.findFirst({
+      where: {
+        vendorId: null,
+        variantCode,
+        NOT: { id },
+      },
+    });
 
     if (existingCode) {
       return res.status(400).json({
@@ -120,55 +111,43 @@ export const updateVariant = async (
       },
     });
 
-    return res.status(200).json({
-      success: true,
-      data: variant,
-    });
+    return res.status(200).json({ success: true, data: variant });
   } catch (error) {
     console.error(error);
-
     return res.status(500).json({
       success: false,
       message: "Internal Server Error",
     });
   }
 };
-export const getVariants = async (
-  req: Request,
-  res: Response
-) => {
+
+export const getVariants = async (req: Request, res: Response) => {
   try {
     const variants = await prisma.variant.findMany({
+      where: { vendorId: null }, // 🔒
       include: {
         category: true,
         brand: true,
         model: true,
         modelYear: true,
       },
-      orderBy: {
-        id: "desc",
-      },
+      orderBy: { id: "desc" },
     });
 
     return res.status(200).json(variants);
   } catch (error) {
     console.error(error);
-
     return res.status(500).json({
       success: false,
       message: "Internal Server Error",
     });
   }
 };
-export const getVariantById = async (
-  req: Request,
-  res: Response
-) => {
+
+export const getVariantById = async (req: Request, res: Response) => {
   try {
-    const variant = await prisma.variant.findUnique({
-      where: {
-        id: Number(req.params.id),
-      },
+    const variant = await prisma.variant.findFirst({
+      where: { id: Number(req.params.id), vendorId: null }, // 🔒
       include: {
         category: true,
         brand: true,
@@ -187,23 +166,28 @@ export const getVariantById = async (
     return res.status(200).json(variant);
   } catch (error) {
     console.error(error);
-
     return res.status(500).json({
       success: false,
       message: "Internal Server Error",
     });
   }
 };
-export const deleteVariant = async (
-  req: Request,
-  res: Response
-) => {
+
+export const deleteVariant = async (req: Request, res: Response) => {
   try {
-    await prisma.variant.delete({
-      where: {
-        id: Number(req.params.id),
-      },
+    const id = Number(req.params.id);
+
+    const existing = await prisma.variant.findFirst({
+      where: { id, vendorId: null }, // 🔒
     });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Variant not found",
+      });
+    }
+
+    await prisma.variant.delete({ where: { id } });
 
     return res.status(200).json({
       success: true,
@@ -211,7 +195,6 @@ export const deleteVariant = async (
     });
   } catch (error) {
     console.error(error);
-
     return res.status(500).json({
       success: false,
       message: "Internal Server Error",

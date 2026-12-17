@@ -95,45 +95,62 @@ model FinancialYear {
 }
 
 model Category {
-  id                  Int                  @id @default(autoincrement())
-  categoryName        String               @unique
-  status              String               @default("ACTIVE")
-  image               String?
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  id           Int      @id @default(autoincrement())
+  vendorId     Int?
+  vendor       VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  categoryName String
+  status       String   @default("ACTIVE")
+  image        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
   brands              Brand[]
   models              Model[]
   modelYears          ModelYear[]
   variants            Variant[]
   websiteVariants     WebsiteVariant[]
   usedWebsiteVariants UsedWebsiteVariant[]
+
+  @@unique([vendorId, categoryName])
+  @@index([vendorId])
 }
 
 model Brand {
-  id                  Int                  @id @default(autoincrement())
-  categoryId          Int
-  brandName           String
-  image               String?
-  status              String               @default("ACTIVE")
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  id         Int      @id @default(autoincrement())
+  vendorId   Int?
+  vendor     VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  categoryId Int
+  brandName  String
+  image      String?
+  status     String   @default("ACTIVE")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
   category            Category             @relation(fields: [categoryId], references: [id])
   models              Model[]
   modelYears          ModelYear[]
   variants            Variant[]
   websiteVariants     WebsiteVariant[]
   usedWebsiteVariants UsedWebsiteVariant[]
+
+  webVendors WebVendor[]
+
+  @@unique([vendorId, categoryId, brandName])
+  @@index([vendorId])
 }
 
 model Model {
-  id                  Int                  @id @default(autoincrement())
-  categoryId          Int
-  brandId             Int
-  modelName           String
-  image               String?
-  status              String               @default("ACTIVE")
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  id         Int      @id @default(autoincrement())
+  vendorId   Int?
+  vendor     VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  categoryId Int
+  brandId    Int
+  modelName  String
+  image      String?
+  status     String   @default("ACTIVE")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
   colours             Colour[]
   leads               Lead[]
   brand               Brand                @relation(fields: [brandId], references: [id])
@@ -146,24 +163,33 @@ model Model {
   quotationHistories  QuotationHistory[]
   testDrives          TestDrive[]
   usedWebsiteVariants UsedWebsiteVariant[]
+
+  @@unique([vendorId, brandId, modelName])
+  @@index([vendorId])
 }
 
 model ModelYear {
-  id                  Int                  @id @default(autoincrement())
-  categoryId          Int
-  brandId             Int
-  modelId             Int
-  modelYear           String
-  image               String?
-  status              String               @default("ACTIVE")
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  id         Int      @id @default(autoincrement())
+  vendorId   Int?
+  vendor     VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  categoryId Int
+  brandId    Int
+  modelId    Int
+  modelYear  String
+  image      String?
+  status     String   @default("ACTIVE")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
   brand               Brand                @relation(fields: [brandId], references: [id])
   category            Category             @relation(fields: [categoryId], references: [id])
   model               Model                @relation(fields: [modelId], references: [id])
   variants            Variant[]
   websiteVariants     WebsiteVariant[]
   usedWebsiteVariants UsedWebsiteVariant[]
+
+  @@unique([vendorId, modelId, modelYear])
+  @@index([vendorId])
 }
 
 model ShowroomVariant {
@@ -235,11 +261,13 @@ model ShowroomVariantAccessory {
 
 model Variant {
   id          Int      @id @default(autoincrement())
+  vendorId    Int?
+  vendor      VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   categoryId  Int
   brandId     Int
   modelId     Int
   modelYearId Int
-  variantCode String   @unique
+  variantCode String
   variantName String
   status      String   @default("ACTIVE")
   createdAt   DateTime @default(now())
@@ -255,6 +283,9 @@ model Variant {
   websiteVariants     WebsiteVariant[]
   showroomVariants    ShowroomVariant[]
   usedWebsiteVariants UsedWebsiteVariant[]
+
+  @@unique([vendorId, variantCode])
+  @@index([vendorId])
 }
 
 model WebsiteVariant {
@@ -424,15 +455,18 @@ model WebsiteVariant {
 }
 
 model Colour {
-  id                 Int                @id @default(autoincrement())
-  modelId            Int
-  variantId          Int?
-  colourName         String
-  colourCode         String
-  status             String             @default("ACTIVE")
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-  showroomVariantId  Int?
+  id                Int      @id @default(autoincrement())
+  vendorId          Int?
+  vendor            VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  modelId           Int
+  variantId         Int?
+  colourName        String
+  colourCode        String
+  status            String   @default("ACTIVE")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  showroomVariantId Int?
+
   model              Model              @relation(fields: [modelId], references: [id])
   showroomVariant    ShowroomVariant?   @relation(fields: [showroomVariantId], references: [id])
   variant            Variant?           @relation(fields: [variantId], references: [id])
@@ -440,6 +474,9 @@ model Colour {
   tractors           Tractor[]
   quotationHistories QuotationHistory[]
   testDrives         TestDrive[]
+
+  @@unique([vendorId, modelId, colourName])
+  @@index([vendorId])
 }
 
 model Account {
@@ -1930,8 +1967,9 @@ model WebUser {
   vendor   WebVendor?
   wishlist Wishlist[]
   cart      Cart?
-   webOrders WebOrder[]
-    couponUsages CouponUsage[]
+  webOrders WebOrder[]
+  couponUsages CouponUsage[]
+  webReviews WebReview[] 
 }
 
 model WebVendor {
@@ -1964,6 +2002,12 @@ model WebVendor {
   verifiedAt DateTime?
 
   websiteVariants WebsiteVariant[]
+
+    // 🔗 Brand & VendorAdmin linkage (from Vendor Type = Vehicle registration)
+  brandId       Int?
+  brand         Brand?       @relation(fields: [brandId], references: [id])
+  vendorAdminId Int?
+  vendorAdmin   VendorAdmin? @relation(fields: [vendorAdminId], references: [id])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2375,7 +2419,16 @@ model VendorAdmin {
   vendorBrands     VendorBrand[]
  
   vendorCategories VendorCategory[]
-    websiteVariants  WebsiteVariant[]
+  websiteVariants  WebsiteVariant[]
+
+  webVendors WebVendor[]
+
+  categories  Category[]
+  brands      Brand[]
+  models      Model[]
+  modelYears  ModelYear[]
+  colours     Colour[]
+  variants    Variant[]
 }
 
 model VendorBrand {
@@ -3387,4 +3440,23 @@ model ImplementQuotationHistory {
   lead ImplementLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@index([leadId])
+}
+
+
+model WebReview {
+  id          Int      @id @default(autoincrement())
+  webUserId   Int
+  webUser     WebUser  @relation(fields: [webUserId], references: [id], onDelete: Cascade)
+
+  productType String   // "TRACTOR" | "PRODUCT"
+  productId   Int
+  rating      Int
+  comment     String   @db.Text
+  userName    String
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([productType, productId])
+  @@index([webUserId])
 }

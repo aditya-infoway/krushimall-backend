@@ -8,6 +8,7 @@ export const createCategory = async (req: Request, res: Response) => {
 
     const existingCategory = await prisma.category.findFirst({
       where: {
+        vendorId: null, // 🔒 Superadmin scope
         categoryName: categoryName,
       },
     });
@@ -21,6 +22,7 @@ export const createCategory = async (req: Request, res: Response) => {
 
     const category = await prisma.category.create({
       data: {
+        vendorId: null,
         categoryName: categoryName,
         status: req.body.status || "ACTIVE",
         image: req.file?.filename || null,
@@ -43,9 +45,8 @@ export const createCategory = async (req: Request, res: Response) => {
 export const getCategories = async (req: Request, res: Response) => {
   try {
     const categories = await prisma.category.findMany({
-      orderBy: {
-        id: "desc",
-      },
+      where: { vendorId: null },
+      orderBy: { id: "desc" },
     });
 
     return res.status(200).json({
@@ -64,10 +65,8 @@ export const getCategories = async (req: Request, res: Response) => {
 
 export const getCategoryById = async (req: Request, res: Response) => {
   try {
-    const category = await prisma.category.findUnique({
-      where: {
-        id: Number(req.params.id),
-      },
+    const category = await prisma.category.findFirst({
+      where: { id: Number(req.params.id), vendorId: null },
     });
 
     if (!category) {
@@ -93,30 +92,34 @@ export const getCategoryById = async (req: Request, res: Response) => {
 
 export const updateCategory = async (req: Request, res: Response) => {
   try {
-    // Get categoryName from either field
+    const id = Number(req.params.id);
+
+    // 🔒 Superadmin can only update own (vendorId = null) category
+    const existing = await prisma.category.findFirst({
+      where: { id, vendorId: null },
+    });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Category not found",
+      });
+    }
+
     const categoryName = req.body.categoryName || req.body.name;
 
     const updateData: any = {
-      categoryName: categoryName,
+      categoryName,
       status: req.body.status,
     };
 
-    // Add image handling
-    if (req.file) {
-      updateData.image = req.file.filename;
-    }
+    if (req.file) updateData.image = req.file.filename;
 
     const category = await prisma.category.update({
-      where: {
-        id: Number(req.params.id),
-      },
+      where: { id },
       data: updateData,
     });
 
-    return res.status(200).json({
-      success: true,
-      data: category,
-    });
+    return res.status(200).json({ success: true, data: category });
   } catch (error) {
     console.error(error);
     return res.status(500).json({
@@ -128,11 +131,20 @@ export const updateCategory = async (req: Request, res: Response) => {
 
 export const deleteCategory = async (req: Request, res: Response) => {
   try {
-    await prisma.category.delete({
-      where: {
-        id: Number(req.params.id),
-      },
+    const id = Number(req.params.id);
+
+    // 🔒 Only allow deleting Superadmin's own rows
+    const existing = await prisma.category.findFirst({
+      where: { id, vendorId: null },
     });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Category not found",
+      });
+    }
+
+    await prisma.category.delete({ where: { id } });
 
     return res.status(200).json({
       success: true,
@@ -140,7 +152,6 @@ export const deleteCategory = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to delete category",
@@ -152,7 +163,7 @@ export const deleteCategory = async (req: Request, res: Response) => {
 export const getActiveCategories = async (req: Request, res: Response) => {
   try {
     const categories = await prisma.category.findMany({
-      where: { status: "ACTIVE" },
+      where: { vendorId: null, status: "ACTIVE" },
       orderBy: { id: "desc" },
     });
 

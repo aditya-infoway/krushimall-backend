@@ -3,14 +3,29 @@ import prisma from "../lib/prisma.js";
 
 export const createColour = async (req: Request, res: Response) => {
   try {
+    const modelId = Number(req.body.modelId);
+    const colourName = String(req.body.colourName || "").trim();
+
+    // 🔒 prevent duplicate for Superadmin's own colours
+    const existing = await prisma.colour.findFirst({
+      where: { vendorId: null, modelId, colourName },
+    });
+    if (existing) {
+      return res.status(400).json({
+        success: false,
+        message: "Colour already exists for this model",
+      });
+    }
+
     const colour = await prisma.colour.create({
       data: {
-        modelId: Number(req.body.modelId),
+        vendorId: null, // 🔒 Superadmin-owned
+        modelId,
         variantId: req.body.variantId ? Number(req.body.variantId) : null,
         showroomVariantId: req.body.showroomVariantId
           ? Number(req.body.showroomVariantId)
           : null,
-        colourName: req.body.colourName,
+        colourName,
         colourCode: req.body.colourCode,
         status: req.body.status || "ACTIVE",
       },
@@ -23,7 +38,6 @@ export const createColour = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.log(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to create colour",
@@ -34,23 +48,14 @@ export const createColour = async (req: Request, res: Response) => {
 export const getColours = async (req: Request, res: Response) => {
   try {
     const colours = await prisma.colour.findMany({
-      include: {
-        model: true,
-        variant: true,
-        showroomVariant: true,
-      },
-      orderBy: {
-        id: "desc",
-      },
+      where: { vendorId: null }, // 🔒
+      include: { model: true, variant: true, showroomVariant: true },
+      orderBy: { id: "desc" },
     });
 
-    return res.status(200).json({
-      success: true,
-      data: colours,
-    });
+    return res.status(200).json({ success: true, data: colours });
   } catch (error) {
     console.log(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to fetch colours",
@@ -60,24 +65,21 @@ export const getColours = async (req: Request, res: Response) => {
 
 export const getColourById = async (req: Request, res: Response) => {
   try {
-    const colour = await prisma.colour.findUnique({
-      where: {
-        id: Number(req.params.id),
-      },
-      include: {
-        model: true,
-        variant: true,
-        showroomVariant: true,
-      },
+    const colour = await prisma.colour.findFirst({
+      where: { id: Number(req.params.id), vendorId: null }, // 🔒
+      include: { model: true, variant: true, showroomVariant: true },
     });
 
-    return res.status(200).json({
-      success: true,
-      data: colour,
-    });
+    if (!colour) {
+      return res.status(404).json({
+        success: false,
+        message: "Colour not found",
+      });
+    }
+
+    return res.status(200).json({ success: true, data: colour });
   } catch (error) {
     console.log(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to fetch colour",
@@ -89,12 +91,21 @@ export const updateColour = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
+    // 🔒 only Superadmin's own rows
+    const existing = await prisma.colour.findFirst({
+      where: { id, vendorId: null },
+    });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Colour not found",
+      });
+    }
+
     const updateData: any = {};
 
     if (req.body.modelId) updateData.modelId = Number(req.body.modelId);
 
-    // undefined = field not sent (e.g. status toggle / colour code change)
-    // empty / null = clear the value
     if (req.body.variantId !== undefined)
       updateData.variantId = req.body.variantId
         ? Number(req.body.variantId)
@@ -125,7 +136,6 @@ export const updateColour = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.log(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to update colour",
@@ -135,11 +145,19 @@ export const updateColour = async (req: Request, res: Response) => {
 
 export const deleteColour = async (req: Request, res: Response) => {
   try {
-    await prisma.colour.delete({
-      where: {
-        id: Number(req.params.id),
-      },
+    const id = Number(req.params.id);
+
+    const existing = await prisma.colour.findFirst({
+      where: { id, vendorId: null },
     });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Colour not found",
+      });
+    }
+
+    await prisma.colour.delete({ where: { id } });
 
     return res.status(200).json({
       success: true,
@@ -147,7 +165,6 @@ export const deleteColour = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.log(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to delete colour",
@@ -159,9 +176,8 @@ export const toggleColourStatus = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
-    // Find existing colour
-    const colour = await prisma.colour.findUnique({
-      where: { id },
+    const colour = await prisma.colour.findFirst({
+      where: { id, vendorId: null }, // 🔒
     });
 
     if (!colour) {
@@ -171,7 +187,6 @@ export const toggleColourStatus = async (req: Request, res: Response) => {
       });
     }
 
-    // Toggle status
     const updatedColour = await prisma.colour.update({
       where: { id },
       data: {
@@ -186,7 +201,6 @@ export const toggleColourStatus = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.log(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to update status",
@@ -199,11 +213,19 @@ export const updateColourCode = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     const { colourCode } = req.body;
 
+    const existing = await prisma.colour.findFirst({
+      where: { id, vendorId: null },
+    });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Colour not found",
+      });
+    }
+
     const colour = await prisma.colour.update({
       where: { id },
-      data: {
-        colourCode,
-      },
+      data: { colourCode },
     });
 
     return res.status(200).json({
@@ -213,7 +235,6 @@ export const updateColourCode = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.log(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to update colour",
@@ -221,12 +242,10 @@ export const updateColourCode = async (req: Request, res: Response) => {
   }
 };
 
-
-
 export const getActiveColours = async (req: Request, res: Response) => {
   try {
     const colours = await prisma.colour.findMany({
-      where: { status: "ACTIVE" },
+      where: { vendorId: null, status: "ACTIVE" }, // 🔒
       include: { model: true, variant: true, showroomVariant: true },
       orderBy: { id: "desc" },
     });

@@ -9,10 +9,25 @@ import {
   deleteProduct,
 } from "../../controllers/vendor-panel/product.js";
 
+import {
+  getProductImportTemplate,
+  importProducts,
+} from "../../controllers/vendor-panel/productImport.js";
+import { excelUpload } from "../../middleware/excelUpload.js";
+
 import { verifyVendorToken } from "../../middleware/verifyVendorToken.js";
 import { upload } from "../../middleware/upload.js";
 
 const router = Router();
+
+router.get("/import-template", verifyVendorToken, getProductImportTemplate);
+
+router.post(
+  "/import",
+  verifyVendorToken,
+  excelUpload.single("file"),
+  importProducts,
+);
 
 router.post(
   "/",

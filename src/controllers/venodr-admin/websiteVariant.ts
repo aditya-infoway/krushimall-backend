@@ -1,11 +1,48 @@
 import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
 import * as WebsiteVariantController from "../websiteVariant.js";
+import { VendorAuthedRequest } from "../../middleware/verifyVendorToken.js";
 
 // Prisma namespace import ki jagah type seedha prisma instance se nikala hai
 type WebsiteVariantWhere = NonNullable<
   NonNullable<Parameters<typeof prisma.websiteVariant.findMany>[0]>["where"]
 >;
+
+// Add this helper near the top
+const assertVendorMasterIds = async (
+  vendorId: number,
+  body: any,
+  res: Response,
+): Promise<boolean> => {
+  const pairs: [string, any][] = [
+    ["categoryId", prisma.category],
+    ["brandId", prisma.brand],
+    ["modelId", prisma.model],
+    ["modelYearId", prisma.modelYear],
+    ["variantId", prisma.variant],
+  ];
+  for (const [field, model] of pairs) {
+    if (body[field] === undefined || body[field] === null || body[field] === "")
+      continue;
+    const id = Number(body[field]);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ success: false, message: `Invalid ${field}` });
+      return false;
+    }
+    const rec = await (model as any).findFirst({
+      where: { id, vendorId },
+      select: { id: true },
+    });
+    if (!rec) {
+      res.status(400).json({
+        success: false,
+        message: `${field} does not belong to this vendor`,
+      });
+      return false;
+    }
+  }
+  return true;
+};
 
 // ---------------------------------------------------------------
 // CONFIG: apne schema ke hisaab se check kar lena
@@ -65,15 +102,14 @@ export const createWebsiteVariant = async (req: Request, res: Response) => {
   try {
     const vendorAuth = getVendorAuth(req);
     if (!vendorAuth) return unauthorized(res);
+    if (!(await assertVendorMasterIds(vendorAuth.vendorId, req.body, res)))
+      return;
 
     stripOwnershipFields(req.body);
-
-    // vendorId set nahi karna: wo WebVendor table ka id hai, VendorAdmin ka nahi
     req.body.vendorAdminId = vendorAuth.vendorId;
     req.body.createdType = VENDOR_ADMIN_CREATED_TYPE;
     req.body.createdById = vendorAuth.vendorId;
     req.body.createdBy = vendorAuth.name ?? vendorAuth.email;
-
     return WebsiteVariantController.createWebsiteVariant(req, res);
   } catch (error) {
     console.error("VendorAdmin Create Website Variant:", error);
@@ -115,28 +151,55 @@ export const getWebsiteVariants = async (req: Request, res: Response) => {
 // ---------------------------------------------------------------
 // Auto mode dropdown ke liye: sirf is vendor admin ke apne, completed variants
 export const getSelectableWebsiteVariants = async (
-  req: Request,
+  req: any,
   res: Response,
 ) => {
   try {
-    const vendorAuth = getVendorAuth(req);
-    if (!vendorAuth) return unauthorized(res);
+    const vendor = req.vendor;
+
+    if (!vendor) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    // 🔒 brand must be assigned (from registration)
+    if (!vendor.brandId) {
+      return res.status(400).json({
+        success: false,
+        message: "No brand assigned to your account. Please contact admin.",
+      });
+    }
 
     const variants = await prisma.websiteVariant.findMany({
-      where: { AND: [ownedWhere(vendorAuth.vendorId), ACTIVE_FILTER] },
-      include: VARIANT_INCLUDE,
+      where: {
+        brandId: vendor.brandId,          // 🔒 only this vendor's brand
+        vendorAdminId: { not: null },     // 🔒 hide Superadmin global variants
+        isCompleted: true,
+        status: "ACTIVE",
+      },
+      include: {
+        category: true,
+        brand: true,
+        model: true,
+        variant: true,
+        modelYear: true,
+      },
       orderBy: { id: "desc" },
     });
 
     return res.status(200).json({ success: true, data: variants });
   } catch (error) {
-    console.error(error);
+    console.error("getSelectableWebsiteVariants error:", error);
     return res.status(500).json({
       success: false,
       message: "Failed to fetch selectable Website Variants",
     });
   }
 };
+
+
 // ---------------------------------------------------------------
 // Selectable variant ki poori detail (form auto-fill ke liye)
 // Access: super admin wala ya apna khud ka
@@ -221,8 +284,11 @@ const ownedAction =
       });
       if (!owned) return notFound(res);
 
-      if (stripBody && req.body) stripOwnershipFields(req.body);
-
+      if (stripBody && req.body) {
+        stripOwnershipFields(req.body);
+        if (!(await assertVendorMasterIds(vendorAuth.vendorId, req.body, res)))
+          return;
+      }
       return action(req, res);
     } catch (error) {
       console.error(errorMessage, error);
@@ -574,7 +640,6 @@ const resolveByName = (
 };
 
 // Import (Excel rows are sent as JSON)
-// Import (Excel rows are sent as JSON)
 export const importWebsiteVariants = async (req: Request, res: Response) => {
   try {
     const vendorAuth = getVendorAuth(req);
@@ -596,11 +661,11 @@ export const importWebsiteVariants = async (req: Request, res: Response) => {
 
     const [categories, brands, models, modelYears, variants]: any[][] =
       await Promise.all([
-        prisma.category.findMany(),
-        prisma.brand.findMany(),
-        prisma.model.findMany(),
-        prisma.modelYear.findMany(),
-        prisma.variant.findMany(),
+        prisma.category.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.brand.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.model.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.modelYear.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.variant.findMany({ where: { vendorId: vendorAuth.vendorId } }),
       ]);
 
     const ignoredColumns = new Set<string>();
@@ -715,6 +780,25 @@ export const importWebsiteVariants = async (req: Request, res: Response) => {
           if (!data.variantCode && v.variantCode)
             data.variantCode = v.variantCode;
         }
+
+        // ✅ NEW — validate any explicitly-provided IDs belong to this vendor
+        {
+          const checks: [string, any[]][] = [
+            ["categoryId", categories],
+            ["brandId", brands],
+            ["modelId", models],
+            ["modelYearId", modelYears],
+            ["variantId", variants],
+          ];
+          for (const [field, pool] of checks) {
+            const v = data[field];
+            if (v == null) continue;
+            if (!pool.some((x: any) => x.id === v)) {
+              throw new Error(`${field} does not belong to this vendor`);
+            }
+          }
+        }
+
         if (seenKeys.has(makeKey(data))) {
           throw new Error(
             `Product "${data.productName}"${
@@ -764,15 +848,18 @@ export const importWebsiteVariants = async (req: Request, res: Response) => {
 };
 
 // Template dropdowns ke liye: DB se Category > Brand > Model > Model Year > Variant
-export const getImportOptions = async (_req: Request, res: Response) => {
+export const getImportOptions = async (req: Request, res: Response) => {
   try {
+    const vendorAuth = getVendorAuth(req);
+    if (!vendorAuth) return unauthorized(res);
+
     const [categories, brands, models, modelYears, variants]: any[][] =
       await Promise.all([
-        prisma.category.findMany(),
-        prisma.brand.findMany(),
-        prisma.model.findMany(),
-        prisma.modelYear.findMany(),
-        prisma.variant.findMany(),
+        prisma.category.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.brand.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.model.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.modelYear.findMany({ where: { vendorId: vendorAuth.vendorId } }),
+        prisma.variant.findMany({ where: { vendorId: vendorAuth.vendorId } }),
       ]);
 
     const catById = new Map(categories.map((x) => [x.id, x.categoryName]));
@@ -782,7 +869,6 @@ export const getImportOptions = async (_req: Request, res: Response) => {
       modelYears.map((x) => [x.id, String(x.modelYear)]),
     );
 
-    // har pair = [parent name, child name]
     const pairs = (
       list: any[],
       parentMap: Map<any, string>,
