@@ -795,3 +795,50 @@ export const getSparePartsInventory = async (req: Request, res: Response) => {
     });
   }
 };
+export const getPendingSparePartsPurchasesForCashPayment = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const purchases = await prisma.sparePartsPurchase.findMany({
+      where: {
+        terms: { equals: "Credit", mode: "insensitive" },
+      },
+      include: {
+        account: true,
+        cashPayments: true,
+        bankPayments: true,
+      },
+      orderBy: { id: "desc" },
+    });
+
+    const data = purchases
+      .map((purchase) => {
+        const paidAmount =
+          purchase.cashPayments.reduce(
+            (sum, item) => sum + Number(item.amount || 0),
+            0,
+          ) +
+          purchase.bankPayments.reduce(
+            (sum, item) => sum + Number(item.amount || 0),
+            0,
+          );
+
+        const pendingAmount = Math.max(
+          Number(purchase.grandTotal || 0) - paidAmount,
+          0,
+        );
+
+        return { ...purchase, paidAmount, pendingAmount };
+      })
+      .filter((purchase) => purchase.pendingAmount > 0);
+
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch pending spare parts purchases",
+    });
+  }
+};

@@ -1138,6 +1138,8 @@ model AccessoriesPurchase {
   updatedAt DateTime  @updatedAt
 
   items AccessoriesPurchaseItem[]
+    cashPayments CashPayment[]
+  bankPayments BankPayment[]
 }
 
 model AccessoriesPurchaseItem {
@@ -1286,6 +1288,8 @@ model SparePartsPurchase {
   updatedAt DateTime  @updatedAt
 
   items SparePartsPurchaseItem[]
+    cashPayments CashPayment[]
+  bankPayments BankPayment[]
 }
 
 model SparePartsPurchaseItem {
@@ -1347,7 +1351,14 @@ model CashPayment {
 
   purchaseId Int?
   purchase   Purchase? @relation(fields: [purchaseId], references: [id])
+  accessoriesPurchaseId Int?
+  accessoriesPurchase   AccessoriesPurchase? @relation(fields: [accessoriesPurchaseId], references: [id])
 
+  sparePartsPurchaseId Int?
+  sparePartsPurchase   SparePartsPurchase? @relation(fields: [sparePartsPurchaseId], references: [id])
+
+  implementPurchaseId Int?
+  implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
   leadId Int?
   lead   Lead? @relation(fields: [leadId], references: [id])
 
@@ -1391,7 +1402,14 @@ model BankPayment {
 
   purchaseId Int?
   purchase   Purchase? @relation(fields: [purchaseId], references: [id])
+  accessoriesPurchaseId Int?
+  accessoriesPurchase   AccessoriesPurchase? @relation(fields: [accessoriesPurchaseId], references: [id])
 
+  sparePartsPurchaseId Int?
+  sparePartsPurchase   SparePartsPurchase? @relation(fields: [sparePartsPurchaseId], references: [id])
+
+  implementPurchaseId Int?
+  implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
   leadId Int?
   lead   Lead? @relation(fields: [leadId], references: [id])
 
@@ -3291,6 +3309,8 @@ model ImplementPurchase {
   updatedAt DateTime  @updatedAt
 
   items ImplementPurchaseItem[]
+    cashPayments CashPayment[]
+  bankPayments BankPayment[]
 }
 
 model ImplementPurchaseItem {

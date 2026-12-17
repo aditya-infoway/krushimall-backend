@@ -79,7 +79,20 @@ router.get(
   "/public",
   EquipmentVariantController.getEquipmentVariants,
 );
+// ============================================================
+// IMPORT (Excel)
+// ============================================================
+router.get(
+  "/import-master",
+  verifyToken,
+  EquipmentVariantController.getImportMasterData,
+);
 
+router.post(
+  "/import",
+  verifyToken,
+  EquipmentVariantController.importEquipmentVariants,
+);
 // ============================================================
 // GET BY ID
 // ============================================================

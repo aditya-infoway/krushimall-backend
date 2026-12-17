@@ -5,9 +5,51 @@ import ExcelJS from "exceljs";
 // ==========================
 // Get All Cash Payments
 // ==========================
+const PURCHASE_TYPE_CONFIG: Record<
+  string,
+  { type: string; field: string }
+> = {
+  tractor: { type: "TPCP", field: "purchaseId" },
+  accessories: { type: "APCP", field: "accessoriesPurchaseId" },
+  sparepart: { type: "SPCP", field: "sparePartsPurchaseId" },
+  implement: { type: "IPCP", field: "implementPurchaseId" },
+};
 
+const getPurchasePending = async (
+  purchaseType: string,
+  id: number,
+): Promise<number | null> => {
+  const include = { cashPayments: true, bankPayments: true };
+  let purchase: any = null;
+
+  switch (purchaseType) {
+    case "tractor":
+      purchase = await prisma.purchase.findUnique({ where: { id }, include });
+      break;
+    case "accessories":
+      purchase = await prisma.accessoriesPurchase.findUnique({ where: { id }, include });
+      break;
+    case "sparepart":
+      purchase = await prisma.sparePartsPurchase.findUnique({ where: { id }, include });
+      break;
+    case "implement":
+      purchase = await prisma.implementPurchase.findUnique({ where: { id }, include });
+      break;
+  }
+
+  if (!purchase) return null;
+
+  const paid =
+    purchase.cashPayments.reduce((s: number, i: any) => s + Number(i.amount || 0), 0) +
+    purchase.bankPayments.reduce((s: number, i: any) => s + Number(i.amount || 0), 0);
+
+  return Math.max(Number(purchase.grandTotal || 0) - paid, 0);
+};
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
-export const getCashPayments = async (req: Request, res: Response): Promise<void> => {
+export const getCashPayments = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   try {
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
@@ -44,12 +86,30 @@ export const getCashPayments = async (req: Request, res: Response): Promise<void
             billNo: true,
           },
         },
-         employee: {
-    select: {
-      id: true,
-      employeeName: true,
-    },
-  },
+        accessoriesPurchase: {
+          select: {
+            id: true,
+            billNo: true,
+          },
+        },
+        sparePartsPurchase: {
+          select: {
+            id: true,
+            billNo: true,
+          },
+        },
+        implementPurchase: {
+          select: {
+            id: true,
+            billNo: true,
+          },
+        },
+        employee: {
+          select: {
+            id: true,
+            employeeName: true,
+          },
+        },
       },
     });
 
@@ -79,6 +139,9 @@ export const getCashPaymentById = async (req: Request, res: Response): Promise<v
         cashAccount: true,
         oppAccount: true,
         purchase: true,
+          accessoriesPurchase: true,
+  sparePartsPurchase: true,
+  implementPurchase: true,
           employee: {
     select: {
       id: true,
@@ -104,7 +167,10 @@ export const getCashPaymentById = async (req: Request, res: Response): Promise<v
   }
 };
 
-export const createCashPayment = async (req: Request, res: Response): Promise<void> => {
+export const createCashPayment = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   try {
     const {
       companyId,
@@ -112,6 +178,7 @@ export const createCashPayment = async (req: Request, res: Response): Promise<vo
       date,
       cashAccountId,
       oppAccountId,
+      purchaseType,
       purchaseId,
       leadId,
       amount,
@@ -119,17 +186,16 @@ export const createCashPayment = async (req: Request, res: Response): Promise<vo
     } = req.body;
 
     if (!financialYearId) {
-      res.status(400).json({
-        message: "Financial Year is required",
-      });
+      res.status(400).json({ message: "Financial Year is required" });
       return;
     }
 
-   const user = (req as any).user;
-const role = user?.role?.toUpperCase();
-const name = user?.employeeName || user?.name || "Admin";
-const isEmployee =
-  !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
+    const user = (req as any).user;
+    const role = user?.role?.toUpperCase();
+    const name = user?.employeeName || user?.name || "Admin";
+    const isEmployee =
+      !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
+
     if (role === "BRANCH" && !user?.branchId) {
       res.status(400).json({
         success: false,
@@ -138,10 +204,100 @@ const isEmployee =
       return;
     }
 
-  const voucherNo = await generateCashPaymentVoucher(
-  Number(companyId),
-  Number(financialYearId)
-);
+    // ---------- Basic amount / account validation ----------
+    const paymentAmount = Number(amount || 0);
+
+    if (paymentAmount <= 0) {
+      res.status(400).json({ message: "Amount must be greater than zero" });
+      return;
+    }
+
+    if (Number(cashAccountId) === Number(oppAccountId)) {
+      res.status(400).json({
+        message: "Cash Account and Opp. Account cannot be the same",
+      });
+      return;
+    }
+
+    // ---------- Purchase type mapping ----------
+    let paymentType = "CP";
+    const purchaseLinks: Record<string, number | null> = {
+      purchaseId: null,
+      accessoriesPurchaseId: null,
+      sparePartsPurchaseId: null,
+      implementPurchaseId: null,
+    };
+
+    if (purchaseId) {
+      const config = PURCHASE_TYPE_CONFIG[purchaseType];
+
+      if (!config) {
+        res.status(400).json({ message: "Invalid purchase type" });
+        return;
+      }
+
+      const pending = await getPurchasePending(
+        purchaseType,
+        Number(purchaseId),
+      );
+
+      if (pending === null) {
+        res.status(404).json({ message: "Purchase bill not found" });
+        return;
+      }
+
+      if (paymentAmount > pending) {
+        res.status(400).json({
+          message: `Amount cannot exceed pending amount ₹${pending.toLocaleString(
+            "en-IN",
+            { minimumFractionDigits: 2 },
+          )}`,
+        });
+        return;
+      }
+
+      paymentType = config.type;
+      purchaseLinks[config.field] = Number(purchaseId);
+    }
+
+    // ---------- Cash account balance check ----------
+    const cashAccount = await prisma.account.findUnique({
+      where: { id: Number(cashAccountId) },
+      select: {
+        id: true,
+        accountName: true,
+        closingBalance: true,
+        drCr: true,
+      },
+    });
+
+    if (!cashAccount) {
+      res.status(404).json({ message: "Selected cash account was not found" });
+      return;
+    }
+
+    // Cash account Dr me ho tabhi paisa available hai
+    const availableBalance =
+      cashAccount.drCr === "Dr" ? Number(cashAccount.closingBalance || 0) : 0;
+
+    if (availableBalance < paymentAmount) {
+      res.status(400).json({
+        message: `Insufficient balance in ${cashAccount.accountName}. Available balance: ₹${availableBalance.toLocaleString(
+          "en-IN",
+          { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+        )}, Payment amount: ₹${paymentAmount.toLocaleString("en-IN", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
+      });
+      return;
+    }
+
+    // ---------- Save ----------
+    const voucherNo = await generateCashPaymentVoucher(
+      Number(companyId),
+      Number(financialYearId),
+    );
 
     const payment = await prisma.$transaction(async (tx) => {
       const data = await tx.cashPayment.create({
@@ -150,28 +306,28 @@ const isEmployee =
           financialYearId: Number(financialYearId),
           voucherNo,
           date: new Date(date),
-          type: "CP",
+          type: paymentType,
           cashAccountId: Number(cashAccountId),
           oppAccountId: Number(oppAccountId),
-          purchaseId: purchaseId ? Number(purchaseId) : null,
+          ...purchaseLinks,
           leadId: leadId ? Number(leadId) : null,
-          amount: Number(amount),
+          amount: paymentAmount,
           narration,
-createdById: isEmployee ? Number(user.id) : null,
-createdType: role,
-createdBy: name,
-         branchId: user?.branchId ? Number(user.branchId) : null,
+          createdById: isEmployee ? Number(user.id) : null,
+          createdType: role,
+          createdBy: name,
+          branchId: user?.branchId ? Number(user.branchId) : null,
         },
       });
 
       await tx.account.update({
         where: { id: Number(cashAccountId) },
-        data: { closingBalance: { decrement: Number(amount) } },
+        data: { closingBalance: { decrement: paymentAmount } },
       });
 
       await tx.account.update({
         where: { id: Number(oppAccountId) },
-        data: { closingBalance: { increment: Number(amount) } },
+        data: { closingBalance: { increment: paymentAmount } },
       });
 
       return data;
@@ -180,10 +336,7 @@ createdBy: name,
     res.status(201).json(payment);
   } catch (error) {
     console.log(error);
-
-    res.status(500).json({
-      message: "Unable to create cash payment",
-    });
+    res.status(500).json({ message: "Unable to create cash payment" });
   }
 };
 
