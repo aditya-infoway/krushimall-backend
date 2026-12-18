@@ -17,7 +17,7 @@ const parseId = (req: Request) => Number(req.params.id);
 // ============================================================
 // FIELD TYPE SETS
 // ============================================================
-const INT_FIELDS = new Set([
+export const INT_FIELDS = new Set([
   "currentStep",
   "categoryId",
   "brandId",
@@ -36,7 +36,7 @@ const INT_FIELDS = new Set([
   "enquiryCount",
 ]);
 
-const FLOAT_FIELDS = new Set([
+export const FLOAT_FIELDS = new Set([
   "weight",
   "length",
   "width",
@@ -53,7 +53,7 @@ const FLOAT_FIELDS = new Set([
   "longitude",
 ]);
 
-const BOOL_FIELDS = new Set([
+export const BOOL_FIELDS = new Set([
   "isUpcoming",
   "agreed",
   "isCompleted",
@@ -67,7 +67,7 @@ const BOOL_FIELDS = new Set([
   "customColor",
 ]);
 
-const JSON_FIELDS = [
+export const JSON_FIELDS = [
   "mechanical",
   "electrical",
   "partsCondition",
@@ -75,7 +75,7 @@ const JSON_FIELDS = [
   "partsReplaced",
 ];
 
-const MECHANICAL_KEYS = [
+export const MECHANICAL_KEYS = [
   "mainMachineCondition",
   "driveSystem",
   "beltChainCondition",
@@ -83,7 +83,7 @@ const MECHANICAL_KEYS = [
   "gearboxCondition",
 ];
 
-const ELECTRICAL_KEYS = [
+export const ELECTRICAL_KEYS = [
   "wiring",
   "motorStarter",
   "battery",
@@ -94,18 +94,20 @@ const ELECTRICAL_KEYS = [
 // ============================================================
 // NORMALIZE BODY (FormData strings -> Prisma types + nested JSON)
 // ============================================================
-const mergeJsonFields = (body: Record<string, any>, existing: any) => {
+export const mergeJsonFields = (body: Record<string, any>, existing: any) => {
   JSON_FIELDS.forEach((k) => {
     if (
-      body[k] && typeof body[k] === "object" &&
-      existing?.[k] && typeof existing[k] === "object"
+      body[k] &&
+      typeof body[k] === "object" &&
+      existing?.[k] &&
+      typeof existing[k] === "object"
     ) {
       body[k] = { ...existing[k], ...body[k] };
     }
   });
   return body;
 };
-const normalizeBody = (raw: Record<string, any>) => {
+export const normalizeBody = (raw: Record<string, any>) => {
   const bodyData: Record<string, any> = { ...raw };
 
   // --- Files (alag store, end me apply honge) ---
@@ -146,15 +148,19 @@ const normalizeBody = (raw: Record<string, any>) => {
   ELECTRICAL_KEYS.forEach((k) => {
     if (bodyData[k] === undefined) return;
     // controlPanel image path hai to electrical me mat daalo
-    if (k === "controlPanel" && typeof bodyData[k] === "string" && bodyData[k].startsWith("uploads/")) return;
+    if (
+      k === "controlPanel" &&
+      typeof bodyData[k] === "string" &&
+      bodyData[k].startsWith("uploads/")
+    )
+      return;
     electrical[k] = bodyData[k];
     delete bodyData[k];
   });
 
   if (Object.keys(mechanical).length) {
     bodyData.mechanical = {
-      ...(bodyData.mechanical &&
-      typeof bodyData.mechanical === "object"
+      ...(bodyData.mechanical && typeof bodyData.mechanical === "object"
         ? bodyData.mechanical
         : {}),
       ...mechanical,
@@ -162,8 +168,7 @@ const normalizeBody = (raw: Record<string, any>) => {
   }
   if (Object.keys(electrical).length) {
     bodyData.electrical = {
-      ...(bodyData.electrical &&
-      typeof bodyData.electrical === "object"
+      ...(bodyData.electrical && typeof bodyData.electrical === "object"
         ? bodyData.electrical
         : {}),
       ...electrical,
@@ -172,7 +177,11 @@ const normalizeBody = (raw: Record<string, any>) => {
 
   // --- Int/Float fields ---
   INT_FIELDS.forEach((k) => {
-    if (bodyData[k] === "" || bodyData[k] === "null" || bodyData[k] === undefined) {
+    if (
+      bodyData[k] === "" ||
+      bodyData[k] === "null" ||
+      bodyData[k] === undefined
+    ) {
       if (bodyData[k] !== undefined) bodyData[k] = null;
     } else if (typeof bodyData[k] === "string") {
       const n = Number(bodyData[k]);
@@ -180,7 +189,11 @@ const normalizeBody = (raw: Record<string, any>) => {
     }
   });
   FLOAT_FIELDS.forEach((k) => {
-    if (bodyData[k] === "" || bodyData[k] === "null" || bodyData[k] === undefined) {
+    if (
+      bodyData[k] === "" ||
+      bodyData[k] === "null" ||
+      bodyData[k] === undefined
+    ) {
       if (bodyData[k] !== undefined) bodyData[k] = null;
     } else if (typeof bodyData[k] === "string") {
       const n = Number(bodyData[k]);
@@ -196,7 +209,7 @@ const normalizeBody = (raw: Record<string, any>) => {
   });
 
   // --- Date fields ---
-   // --- Date fields ---
+  // --- Date fields ---
   if (bodyData.lastServiceDate !== undefined) {
     if (!bodyData.lastServiceDate) {
       bodyData.lastServiceDate = null;
@@ -215,10 +228,7 @@ const normalizeBody = (raw: Record<string, any>) => {
 // ============================================================
 // CREATE
 // ============================================================
-export const createEquipmentVariant = async (
-  req: Request,
-  res: Response,
-) => {
+export const createEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const admin = getAdminContext(req);
     const bodyData = normalizeBody({
@@ -333,12 +343,16 @@ export const getEquipmentVariantById = async (req: Request, res: Response) => {
   try {
     const id = parseId(req);
     if (!Number.isInteger(id)) {
-      return res.status(400).json({ success: false, message: "Invalid equipment ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid equipment ID" });
     }
 
     const variant = await prisma.equipmentVariant.findUnique({ where: { id } });
     if (!variant) {
-      return res.status(404).json({ success: false, message: "Equipment Variant not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Equipment Variant not found" });
     }
 
     // Master tables se naam nikalo (preview/display ke liye)
@@ -396,18 +410,24 @@ export const updateEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const id = parseId(req);
     if (!Number.isInteger(id)) {
-      return res.status(400).json({ success: false, message: "Invalid equipment ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({ where: { id } });
+    const existing = await prisma.equipmentVariant.findUnique({
+      where: { id },
+    });
     if (!existing) {
-      return res.status(404).json({ success: false, message: "Equipment Variant not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Equipment Variant not found" });
     }
 
-  const bodyData = mergeJsonFields(
-  normalizeBody({ ...req.body, __files: req.files }),
-  existing,
-);
+    const bodyData = mergeJsonFields(
+      normalizeBody({ ...req.body, __files: req.files }),
+      existing,
+    );
 
     const updatedVariant = await prisma.equipmentVariant.update({
       where: { id },
@@ -435,15 +455,21 @@ export const saveStep = async (req: Request, res: Response) => {
   try {
     const id = parseId(req);
     if (!Number.isInteger(id)) {
-      return res.status(400).json({ success: false, message: "Invalid equipment ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({ where: { id } });
+    const existing = await prisma.equipmentVariant.findUnique({
+      where: { id },
+    });
     if (!existing) {
-      return res.status(404).json({ success: false, message: "Equipment Variant not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Equipment Variant not found" });
     }
 
-      const bodyData = mergeJsonFields(
+    const bodyData = mergeJsonFields(
       normalizeBody({ ...req.body, __files: req.files }),
       existing,
     );
@@ -474,12 +500,18 @@ export const submitEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const id = parseId(req);
     if (!Number.isInteger(id)) {
-      return res.status(400).json({ success: false, message: "Invalid equipment ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({ where: { id } });
+    const existing = await prisma.equipmentVariant.findUnique({
+      where: { id },
+    });
     if (!existing) {
-      return res.status(404).json({ success: false, message: "Equipment Variant not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Equipment Variant not found" });
     }
 
     const updatedVariant = await prisma.equipmentVariant.update({
@@ -513,12 +545,18 @@ export const deleteEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const id = parseId(req);
     if (!Number.isInteger(id)) {
-      return res.status(400).json({ success: false, message: "Invalid equipment ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({ where: { id } });
+    const existing = await prisma.equipmentVariant.findUnique({
+      where: { id },
+    });
     if (!existing) {
-      return res.status(404).json({ success: false, message: "Equipment Variant not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Equipment Variant not found" });
     }
 
     await prisma.equipmentVariant.delete({ where: { id } });
@@ -549,7 +587,9 @@ export const bulkDeleteEquipmentVariants = async (
       : [];
 
     if (!ids.length) {
-      return res.status(400).json({ success: false, message: "No IDs provided" });
+      return res
+        .status(400)
+        .json({ success: false, message: "No IDs provided" });
     }
 
     await prisma.equipmentVariant.deleteMany({ where: { id: { in: ids } } });
@@ -577,12 +617,18 @@ export const toggleEquipmentVariantStatus = async (
   try {
     const id = parseId(req);
     if (!Number.isInteger(id)) {
-      return res.status(400).json({ success: false, message: "Invalid equipment ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({ where: { id } });
+    const existing = await prisma.equipmentVariant.findUnique({
+      where: { id },
+    });
     if (!existing) {
-      return res.status(404).json({ success: false, message: "Equipment Variant not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Equipment Variant not found" });
     }
 
     const updatedVariant = await prisma.equipmentVariant.update({
@@ -619,7 +665,9 @@ export const getPublicEquipmentVariantById = async (
     });
 
     if (!current) {
-      return res.status(404).json({ success: false, message: "Equipment not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Equipment not found" });
     }
 
     const similarProducts = await prisma.equipmentVariant.findMany({
@@ -669,16 +717,21 @@ export const getPublicEquipmentVariantById = async (
 // ============================================================
 // IMPORT: Excel rows -> EquipmentVariant
 // ============================================================
-type ColType = "str" | "int" | "float" | "bool" | "list" | "date";
+export type ColType = "str" | "int" | "float" | "bool" | "list" | "date";
 
-type ColCfg = {
+export type ColCfg = {
   key: string;
   type: ColType;
   // json = nested Json column (mechanical, electrical, partsCondition, attachments, partsReplaced)
-  json?: "mechanical" | "electrical" | "partsCondition" | "attachments" | "partsReplaced";
+  json?:
+    | "mechanical"
+    | "electrical"
+    | "partsCondition"
+    | "attachments"
+    | "partsReplaced";
 };
 
-const IMPORT_COLUMNS: Record<string, ColCfg> = {
+export const IMPORT_COLUMNS: Record<string, ColCfg> = {
   // Step 1: Basic
   "Implement Type": { key: "implementType", type: "str" },
   "Display Name": { key: "displayName", type: "str" },
@@ -736,31 +789,71 @@ const IMPORT_COLUMNS: Record<string, ColCfg> = {
   "Overall Condition": { key: "overallCondition", type: "str" },
   "Oil Leakage": { key: "oilLeakage", type: "str" },
   "Working Condition": { key: "workingCondition", type: "str" },
-  "Main Machine Condition": { key: "mainMachineCondition", type: "str", json: "mechanical" },
+  "Main Machine Condition": {
+    key: "mainMachineCondition",
+    type: "str",
+    json: "mechanical",
+  },
   "Drive System": { key: "driveSystem", type: "str", json: "mechanical" },
-  "Belt Chain Condition": { key: "beltChainCondition", type: "str", json: "mechanical" },
-  "Bearing Condition": { key: "bearingCondition", type: "str", json: "mechanical" },
-  "Gearbox Condition": { key: "gearboxCondition", type: "str", json: "mechanical" },
+  "Belt Chain Condition": {
+    key: "beltChainCondition",
+    type: "str",
+    json: "mechanical",
+  },
+  "Bearing Condition": {
+    key: "bearingCondition",
+    type: "str",
+    json: "mechanical",
+  },
+  "Gearbox Condition": {
+    key: "gearboxCondition",
+    type: "str",
+    json: "mechanical",
+  },
   Wiring: { key: "wiring", type: "str", json: "electrical" },
   "Motor Starter": { key: "motorStarter", type: "str", json: "electrical" },
   Battery: { key: "battery", type: "str", json: "electrical" },
   Lights: { key: "lights", type: "str", json: "electrical" },
-  "Control Panel Condition": { key: "controlPanel", type: "str", json: "electrical" },
+  "Control Panel Condition": {
+    key: "controlPanel",
+    type: "str",
+    json: "electrical",
+  },
 
   // Step 4: Parts & Service
   "Blades Condition": { key: "blades", type: "str", json: "partsCondition" },
   "Belts Condition": { key: "belts", type: "str", json: "partsCondition" },
-  "Bearings Condition": { key: "bearings", type: "str", json: "partsCondition" },
+  "Bearings Condition": {
+    key: "bearings",
+    type: "str",
+    json: "partsCondition",
+  },
   "Chains Condition": { key: "chains", type: "str", json: "partsCondition" },
   "Gears Condition": { key: "gears", type: "str", json: "partsCondition" },
   "Rollers Condition": { key: "rollers", type: "str", json: "partsCondition" },
   "Nozzles Condition": { key: "nozzles", type: "str", json: "partsCondition" },
-  "Attachment Rotavator": { key: "rotavator", type: "bool", json: "attachments" },
-  "Attachment Cultivator": { key: "cultivator", type: "bool", json: "attachments" },
+  "Attachment Rotavator": {
+    key: "rotavator",
+    type: "bool",
+    json: "attachments",
+  },
+  "Attachment Cultivator": {
+    key: "cultivator",
+    type: "bool",
+    json: "attachments",
+  },
   "Attachment Trailer": { key: "trailer", type: "bool", json: "attachments" },
   "Attachment Trolley": { key: "trolley", type: "bool", json: "attachments" },
-  "Attachment MB Plough": { key: "mbPlough", type: "bool", json: "attachments" },
-  "Attachment Seed Drill": { key: "seedDrill", type: "bool", json: "attachments" },
+  "Attachment MB Plough": {
+    key: "mbPlough",
+    type: "bool",
+    json: "attachments",
+  },
+  "Attachment Seed Drill": {
+    key: "seedDrill",
+    type: "bool",
+    json: "attachments",
+  },
   "Attachment Sprayer": { key: "sprayer", type: "bool", json: "attachments" },
   "Attachment Dozer": { key: "dozer", type: "bool", json: "attachments" },
   "Attachment Loader": { key: "loader", type: "bool", json: "attachments" },
@@ -768,9 +861,21 @@ const IMPORT_COLUMNS: Record<string, ColCfg> = {
   "Other Attachment Name": { key: "otherAttachmentName", type: "str" },
   "Last Service Date": { key: "lastServiceDate", type: "date" },
   "Major Repair": { key: "majorRepair", type: "str" },
-  "Gearbox Repaired": { key: "gearboxRepaired", type: "str", json: "partsReplaced" },
-  "Belt Chain Changed": { key: "beltChainChanged", type: "str", json: "partsReplaced" },
-  "Bearing Changed": { key: "bearingChanged", type: "str", json: "partsReplaced" },
+  "Gearbox Repaired": {
+    key: "gearboxRepaired",
+    type: "str",
+    json: "partsReplaced",
+  },
+  "Belt Chain Changed": {
+    key: "beltChainChanged",
+    type: "str",
+    json: "partsReplaced",
+  },
+  "Bearing Changed": {
+    key: "bearingChanged",
+    type: "str",
+    json: "partsReplaced",
+  },
   "Accident Damage": { key: "accidentDamage", type: "str" },
   "Flood Damage": { key: "floodDamage", type: "str" },
 
@@ -826,10 +931,10 @@ const IMPORT_COLUMNS: Record<string, ColCfg> = {
 
 const MASTER_HEADERS = ["Category", "Brand", "Model", "Variant"];
 
-const isBlank = (v: any) =>
+export const isBlank = (v: any) =>
   v === undefined || v === null || String(v).trim() === "";
 
-const castCell = (v: any, type: ColType) => {
+export const castCell = (v: any, type: ColType) => {
   if (isBlank(v)) return undefined;
   switch (type) {
     case "int": {
@@ -855,7 +960,8 @@ const castCell = (v: any, type: ColType) => {
         typeof v === "number"
           ? new Date(Math.round((v - 25569) * 86400 * 1000))
           : new Date(String(v));
-      if (Number.isNaN(d.getTime())) throw new Error(`"${v}" valid date nahi hai`);
+      if (Number.isNaN(d.getTime()))
+        throw new Error(`"${v}" valid date nahi hai`);
       return d;
     }
     default:
@@ -869,15 +975,23 @@ export const importEquipmentVariants = async (req: Request, res: Response) => {
     const rows: any[] = Array.isArray(req.body?.rows) ? req.body.rows : [];
 
     if (!rows.length) {
-      return res.status(400).json({ success: false, message: "No rows provided" });
+      return res
+        .status(400)
+        .json({ success: false, message: "No rows provided" });
     }
 
-    const knownHeaders = new Set([...MASTER_HEADERS, ...Object.keys(IMPORT_COLUMNS)]);
+    const knownHeaders = new Set([
+      ...MASTER_HEADERS,
+      ...Object.keys(IMPORT_COLUMNS),
+    ]);
     const ignoredColumns = Object.keys(rows[0] || {}).filter(
       (h) => !knownHeaders.has(h),
     );
 
-    const eq = (name: string) => ({ equals: name, mode: "insensitive" as const });
+    const eq = (name: string) => ({
+      equals: name,
+      mode: "insensitive" as const,
+    });
 
     let created = 0;
     const errors: { row: number; message: string }[] = [];
@@ -895,24 +1009,29 @@ export const importEquipmentVariants = async (req: Request, res: Response) => {
         if (!catName) throw new Error("Category required hai");
         if (!brandName) throw new Error("Brand required hai");
         if (!modelName) throw new Error("Model required hai");
-        if (isBlank(row["Implement Type"])) throw new Error("Implement Type required hai");
-        if (isBlank(row["Display Name"])) throw new Error("Display Name required hai");
+        if (isBlank(row["Implement Type"]))
+          throw new Error("Implement Type required hai");
+        if (isBlank(row["Display Name"]))
+          throw new Error("Display Name required hai");
 
         // Master lookup (parent ke andar)
         const category = await prisma.implementCategory.findFirst({
           where: { categoryName: eq(catName) },
         });
-        if (!category) throw new Error(`Category "${catName}" master me nahi mila`);
+        if (!category)
+          throw new Error(`Category "${catName}" master me nahi mila`);
 
         const brand = await prisma.implementBrand.findFirst({
           where: { brandName: eq(brandName), categoryId: category.id },
         });
-        if (!brand) throw new Error(`Brand "${brandName}" is category me nahi mila`);
+        if (!brand)
+          throw new Error(`Brand "${brandName}" is category me nahi mila`);
 
         const model = await prisma.implementModel.findFirst({
           where: { modelName: eq(modelName), brandId: brand.id },
         });
-        if (!model) throw new Error(`Model "${modelName}" is brand me nahi mila`);
+        if (!model)
+          throw new Error(`Model "${modelName}" is brand me nahi mila`);
 
         // Variant optional (schema me nullable)
         let variantMaster: { id: number; variantName: string } | null = null;
@@ -1008,7 +1127,12 @@ export const getImportMasterData = async (_req: Request, res: Response) => {
       variantsByModel.set(v.modelId as number, arr);
     });
 
-    const rows: { category: string; brand: string; model: string; variant: string }[] = [];
+    const rows: {
+      category: string;
+      brand: string;
+      model: string;
+      variant: string;
+    }[] = [];
 
     for (const m of models) {
       const b = brandMap.get(m.brandId as number);
@@ -1018,11 +1142,21 @@ export const getImportMasterData = async (_req: Request, res: Response) => {
       const vList = variantsByModel.get(m.id);
       if (vList?.length) {
         vList.forEach((vn) =>
-          rows.push({ category: c, brand: b.brandName, model: m.modelName, variant: vn }),
+          rows.push({
+            category: c,
+            brand: b.brandName,
+            model: m.modelName,
+            variant: vn,
+          }),
         );
       } else {
         // variant na ho to bhi model dropdown me aaye
-        rows.push({ category: c, brand: b.brandName, model: m.modelName, variant: "" });
+        rows.push({
+          category: c,
+          brand: b.brandName,
+          model: m.modelName,
+          variant: "",
+        });
       }
     }
 

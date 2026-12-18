@@ -2447,6 +2447,16 @@ model VendorAdmin {
   modelYears  ModelYear[]
   colours     Colour[]
   variants    Variant[]
+
+
+  implementCategories     ImplementCategory[]
+  implementBrands         ImplementBrand[]
+  implementModels         ImplementModel[]
+  implementVariants       ImplementVariant[]
+  implementVariantMasters ImplementVariantMaster[]
+  implementColours        ImplementColour[]
+  implements              Implement[]
+  equipmentVariants EquipmentVariant[]
 }
 
 model VendorBrand {
@@ -2803,7 +2813,9 @@ model EquipmentVariant {
 
   displayName String?
 
-  vendorId Int?
+  vendorId      Int?        // existing: WebVendor
+  vendorAdminId Int?
+  vendorAdmin   VendorAdmin? @relation(fields: [vendorAdminId], references: [id], onDelete: Cascade)
 
   createdById Int?
   createdBy   String?
@@ -3031,6 +3043,9 @@ model EquipmentVariant {
   additionalImage4  String?
   additionalImage5  String?
   brochure          String?
+
+
+   @@index([vendorAdminId])
 }
 
 
@@ -3081,41 +3096,52 @@ model EquipmentEnquiryFollowup {
 
 model ImplementCategory {
   id           Int      @id @default(autoincrement())
-  categoryName String   @unique
+  vendorId     Int?
+  vendor       VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  categoryName String
   status       String   @default("ACTIVE")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-  brands       ImplementBrand[] 
+  brands       ImplementBrand[]
   models       ImplementModel[]
-  variants    ImplementVariant[]
-  colours     ImplementColour[]
-   implements Implement[]
-   implementLeads ImplementLead[]
-   implementTestDrives ImplementTestDrive[]
-     variantMasters ImplementVariantMaster[]
+  variants     ImplementVariant[]
+  colours      ImplementColour[]
+  implements   Implement[]
+  implementLeads        ImplementLead[]
+  implementTestDrives   ImplementTestDrive[]
+  variantMasters        ImplementVariantMaster[]
+
+  @@unique([vendorId, categoryName])
+  @@index([vendorId])
 }
 
 
 model ImplementBrand {
   id           Int               @id @default(autoincrement())
+  vendorId     Int?
+  vendor       VendorAdmin?      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   brandName    String
   categoryId   Int
   category     ImplementCategory @relation(fields: [categoryId], references: [id])
   status       String            @default("ACTIVE")
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
-  models       ImplementModel[] 
-  variants    ImplementVariant[]
-  colours     ImplementColour[]
-   implements Implement[]
-   implementLeads ImplementLead[]
-   implementTestDrives ImplementTestDrive[]
-     variantMasters ImplementVariantMaster[]
-  @@unique([brandName, categoryId])
+  models       ImplementModel[]
+  variants     ImplementVariant[]
+  colours      ImplementColour[]
+  implements   Implement[]
+  implementLeads        ImplementLead[]
+  implementTestDrives   ImplementTestDrive[]
+  variantMasters        ImplementVariantMaster[]
+
+  @@unique([vendorId, categoryId, brandName])
+  @@index([vendorId])
 }
 
 model ImplementModel {
   id           Int               @id @default(autoincrement())
+  vendorId     Int?
+  vendor       VendorAdmin?      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   modelName    String
   image        String?
   categoryId   Int
@@ -3125,53 +3151,61 @@ model ImplementModel {
   status       String            @default("ACTIVE")
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
-  variants    ImplementVariant[]
-  colours     ImplementColour[]
-   implements Implement[]
-   implementLeads ImplementLead[]
-   implementTestDrives ImplementTestDrive[]
-     variantMasters ImplementVariantMaster[]
-  @@unique([brandId, modelName])
+  variants     ImplementVariant[]
+  colours      ImplementColour[]
+  implements   Implement[]
+  implementLeads        ImplementLead[]
+  implementTestDrives   ImplementTestDrive[]
+  variantMasters        ImplementVariantMaster[]
+
+  @@unique([vendorId, brandId, modelName])
+  @@index([vendorId])
 }
 
 
 
 model ImplementVariant {
-  id          Int              @id @default(autoincrement())
-  variantId Int?
-  variantName String
-  categoryId  Int
-  brandId     Int
-  modelId     Int
-  category    ImplementCategory @relation(fields: [categoryId], references: [id])
-  brand       ImplementBrand    @relation(fields: [brandId], references: [id])
-  model       ImplementModel    @relation(fields: [modelId], references: [id])
-   purPrice             Float   @default(0)
+  id                   Int              @id @default(autoincrement())
+  vendorId             Int?
+  vendor               VendorAdmin?     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  variantId            Int?
+  variantName          String
+  categoryId           Int
+  brandId              Int
+  modelId              Int
+  category             ImplementCategory @relation(fields: [categoryId], references: [id])
+  brand                ImplementBrand    @relation(fields: [brandId], references: [id])
+  model                ImplementModel    @relation(fields: [modelId], references: [id])
+  purPrice             Float   @default(0)
   purTaxPercent        Float   @default(18)
   exShowroomPrice      Float   @default(0)
   exShowroomTaxPercent Float   @default(18)
   insurance            Float   @default(0)
   insuranceTaxPercent  Float   @default(18)
-  rtoTaxPercent        Float?  // null = RTO select nahi kiya
-  rtoCharge            Float?  // null = sales price me add nahi hoga
+  rtoTaxPercent        Float?
+  rtoCharge            Float?
   salesPrice           Float   @default(0)
-  status      String           @default("ACTIVE")
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
-  colours     ImplementColour[]
-   implements Implement[]
-   implementLeads ImplementLead[]
-   implementTestDrives ImplementTestDrive[]
-   variant ImplementVariantMaster? @relation( fields: [variantId],references: [id])
-  @@unique([modelId, variantName])
+  status               String  @default("ACTIVE")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  colours              ImplementColour[]
+  implements           Implement[]
+  implementLeads       ImplementLead[]
+  implementTestDrives  ImplementTestDrive[]
+  variant              ImplementVariantMaster? @relation(fields: [variantId], references: [id])
+
+  @@unique([vendorId, modelId, variantName])
+  @@index([vendorId])
 }
 
 model ImplementVariantMaster {
   id          Int      @id @default(autoincrement())
+  vendorId    Int?
+  vendor      VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   categoryId  Int
   brandId     Int
   modelId     Int
-  variantCode String   @unique
+  variantCode String
   variantName String
   image       String?
   status      String   @default("ACTIVE")
@@ -3181,15 +3215,22 @@ model ImplementVariantMaster {
   category ImplementCategory @relation(fields: [categoryId], references: [id])
   brand    ImplementBrand    @relation(fields: [brandId], references: [id])
   model    ImplementModel    @relation(fields: [modelId], references: [id])
-implementVariants ImplementVariant[]
+  implementVariants ImplementVariant[]
+
+  @@unique([vendorId, variantCode])
+  @@index([vendorId])
   @@index([categoryId])
   @@index([brandId])
   @@index([modelId])
 }
+
+
 model ImplementColour {
   id          Int              @id @default(autoincrement())
+  vendorId    Int?
+  vendor      VendorAdmin?     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   colourName  String
-  colourCode  String            // hex value like #FF0000
+  colourCode  String
   categoryId  Int
   brandId     Int
   modelId     Int
@@ -3201,47 +3242,46 @@ model ImplementColour {
   status      String           @default("ACTIVE")
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
-   implements Implement[]
-   implementLeads ImplementLead[]
-   implementTestDrives ImplementTestDrive[]
-  @@unique([variantId, colourName])
-}
+  implements  Implement[]
+  implementLeads       ImplementLead[]
+  implementTestDrives  ImplementTestDrive[]
 
+  @@unique([vendorId, variantId, colourName])
+  @@index([vendorId])
+}
 
 model Implement {
   id             Int      @id @default(autoincrement())
-  operationType  String   // "SELF_OPERATED" | "TRACTOR_OPERATED"
-  
+  vendorId       Int?
+  vendor         VendorAdmin? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  operationType  String
   categoryId     Int
   category       ImplementCategory @relation(fields: [categoryId], references: [id])
-  
   brandId        Int
   brand          ImplementBrand @relation(fields: [brandId], references: [id])
-  
   modelId        Int
   model          ImplementModel @relation(fields: [modelId], references: [id])
-  
   variantId      Int
   variant        ImplementVariant @relation(fields: [variantId], references: [id])
-  
   colourId       Int
   colour         ImplementColour @relation(fields: [colourId], references: [id])
-  
-  itemCode       String   @unique
-  itemName       String   @unique
+  itemCode       String
+  itemName       String
   hsnCode        String?
   taxSlab        String?
   unit           String?
-  
   purchasePrice  Float    @default(0)
   salesPrice     Float    @default(0)
   mrp            Float    @default(0)
-  purchaseItems ImplementPurchaseItem[]
+  purchaseItems  ImplementPurchaseItem[]
   status         String   @default("ACTIVE")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-}
 
+  @@unique([vendorId, itemCode])
+  @@unique([vendorId, itemName])
+  @@index([vendorId])
+}
 
 model ImplementPurchase {
   id        Int      @id @default(autoincrement())
