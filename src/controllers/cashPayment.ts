@@ -2,6 +2,17 @@ import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 import { generateCashPaymentVoucher } from "../utils/generateCashPaymentVoucher.js";
 import ExcelJS from "exceljs";
+import fs from "fs";
+import path from "path";
+
+const getProofPath = (file?: Express.Multer.File) =>
+  file ? `/uploads/${file.filename}` : null;
+
+const removeProofFile = (filePath?: string | null) => {
+  if (!filePath) return;
+  const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+  fs.unlink(fullPath, () => {});
+};
 // ==========================
 // Get All Cash Payments
 // ==========================
@@ -171,7 +182,9 @@ export const createCashPayment = async (
   req: Request,
   res: Response,
 ): Promise<void> => {
+    const paymentProof = getProofPath(req.file);
   try {
+    
     const {
       companyId,
       financialYearId,
@@ -185,7 +198,8 @@ export const createCashPayment = async (
       narration,
     } = req.body;
 
-    if (!financialYearId) {
+      if (!financialYearId) {
+      removeProofFile(paymentProof);
       res.status(400).json({ message: "Financial Year is required" });
       return;
     }
@@ -196,7 +210,8 @@ export const createCashPayment = async (
     const isEmployee =
       !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
 
-    if (role === "BRANCH" && !user?.branchId) {
+      if (role === "BRANCH" && !user?.branchId) {
+      removeProofFile(paymentProof);
       res.status(400).json({
         success: false,
         message: "Branch ID missing from token — cannot create cash payment",
@@ -207,12 +222,14 @@ export const createCashPayment = async (
     // ---------- Basic amount / account validation ----------
     const paymentAmount = Number(amount || 0);
 
-    if (paymentAmount <= 0) {
+     if (paymentAmount <= 0) {
+      removeProofFile(paymentProof);
       res.status(400).json({ message: "Amount must be greater than zero" });
       return;
     }
 
-    if (Number(cashAccountId) === Number(oppAccountId)) {
+     if (Number(cashAccountId) === Number(oppAccountId)) {
+      removeProofFile(paymentProof);
       res.status(400).json({
         message: "Cash Account and Opp. Account cannot be the same",
       });
@@ -231,7 +248,8 @@ export const createCashPayment = async (
     if (purchaseId) {
       const config = PURCHASE_TYPE_CONFIG[purchaseType];
 
-      if (!config) {
+         if (!config) {
+        removeProofFile(paymentProof);
         res.status(400).json({ message: "Invalid purchase type" });
         return;
       }
@@ -241,12 +259,15 @@ export const createCashPayment = async (
         Number(purchaseId),
       );
 
-      if (pending === null) {
+          if (pending === null) {
+        removeProofFile(paymentProof);
         res.status(404).json({ message: "Purchase bill not found" });
         return;
       }
 
       if (paymentAmount > pending) {
+
+          removeProofFile(paymentProof);
         res.status(400).json({
           message: `Amount cannot exceed pending amount ₹${pending.toLocaleString(
             "en-IN",
@@ -272,6 +293,7 @@ export const createCashPayment = async (
     });
 
     if (!cashAccount) {
+         removeProofFile(paymentProof);
       res.status(404).json({ message: "Selected cash account was not found" });
       return;
     }
@@ -281,7 +303,9 @@ export const createCashPayment = async (
       cashAccount.drCr === "Dr" ? Number(cashAccount.closingBalance || 0) : 0;
 
     if (availableBalance < paymentAmount) {
+         removeProofFile(paymentProof);
       res.status(400).json({
+        
         message: `Insufficient balance in ${cashAccount.accountName}. Available balance: ₹${availableBalance.toLocaleString(
           "en-IN",
           { minimumFractionDigits: 2, maximumFractionDigits: 2 },
@@ -313,6 +337,7 @@ export const createCashPayment = async (
           leadId: leadId ? Number(leadId) : null,
           amount: paymentAmount,
           narration,
+                paymentProof,
           createdById: isEmployee ? Number(user.id) : null,
           createdType: role,
           createdBy: name,
@@ -336,6 +361,7 @@ export const createCashPayment = async (
     res.status(201).json(payment);
   } catch (error) {
     console.log(error);
+       removeProofFile(paymentProof);
     res.status(500).json({ message: "Unable to create cash payment" });
   }
 };

@@ -9,13 +9,14 @@ import {
   exportCashPaymentExcel
 } from "../controllers/cashPayment.js";
 import { verifyToken } from "../middleware/middleware.js";
+import { upload } from "../middleware/upload.js";
 const router = Router();
 
 // Generate Voucher No.
 router.get("/generate-voucher", getCashPaymentVoucher);
 
 // CRUD
-router.post("/", verifyToken, createCashPayment);
+router.post("/", verifyToken, upload.single("paymentProof"), createCashPayment);
 router.get("/",verifyToken,  getCashPayments);
 router.get("/:id",verifyToken,  getCashPaymentById);
 router.put("/:id", verifyToken, updateCashPayment);

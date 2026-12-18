@@ -18,7 +18,7 @@ export const createModel = async (req: VendorAuthedRequest, res: Response) => {
     ]);
     if (!(await assertOwned(category, vendorId, res, "Category"))) return;
     if (!(await assertOwned(brand, vendorId, res, "Brand"))) return;
-    if (brand.categoryId !== categoryId)
+    if (brand?.categoryId !== categoryId)
       return sendError(res, 400, "Brand does not belong to selected category");
 
     const existing = await prisma.model.findFirst({

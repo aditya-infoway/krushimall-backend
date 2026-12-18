@@ -16,6 +16,7 @@ import orderRoutes from "./order.js"
 import couponRoutes from "./../web/coupon.js";
 import vendorbrandRoutes from "./vendorbrand.js"
 import reviewRoutes from "./review.js"
+import contactRoutes from "./contact.js";
 const router = Router();
 
 router.use("/brands", brandRoutes);
@@ -34,4 +35,5 @@ router.use("/orders", orderRoutes);
 router.use("/coupons", couponRoutes);
 router.use("/Vendorbrand", vendorbrandRoutes);
 router.use("/reviews", reviewRoutes);
+router.use("/contact", contactRoutes);
 export default router;

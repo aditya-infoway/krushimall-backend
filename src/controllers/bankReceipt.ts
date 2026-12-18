@@ -6,7 +6,17 @@ import puppeteer from "puppeteer";
 import { getFileUrl } from "../utils/getFileUrl.js";
 import { getPendingReceiptAmount } from "../utils/getPendingReceiptAmount.js";
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
+import fs from "fs";
+import path from "path";
 
+const getProofPath = (file?: Express.Multer.File) =>
+  file ? `/uploads/${file.filename}` : null;
+
+const removeProofFile = (filePath?: string | null) => {
+  if (!filePath) return;
+  const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+  fs.unlink(fullPath, () => {});
+};
 export const getBankReceipt = async (
   req: Request,
   res: Response,
@@ -115,6 +125,7 @@ export const createBankReceipt = async (
   req: Request,
   res: Response,
 ): Promise<void> => {
+    const paymentProof = getProofPath(req.file); 
   try {
     const {
       companyId,
@@ -134,6 +145,7 @@ export const createBankReceipt = async (
 
     // Tractor lead aur implement lead dono ek saath nahi ho sakte
     if (leadId && implementLeadId) {
+         removeProofFile(paymentProof);
       res.status(400).json({
         message: "Select either a lead or an implement lead, not both",
       });
@@ -146,6 +158,7 @@ export const createBankReceipt = async (
     const isEmployee =
       !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
     if (role === "BRANCH" && !user?.branchId) {
+         removeProofFile(paymentProof);
       res.status(400).json({
         success: false,
         message: "Branch ID missing from token — cannot create bank receipt",
@@ -160,6 +173,7 @@ export const createBankReceipt = async (
       });
 
       if (pendingAmount === null || Number(amount) > pendingAmount) {
+           removeProofFile(paymentProof);
         res.status(400).json({
           success: false,
           message:
@@ -201,7 +215,7 @@ export const createBankReceipt = async (
           chequeClearDate: chequeClearDate ? new Date(chequeClearDate) : null,
 
           narration,
-
+         paymentProof,
           createdById: isEmployee ? Number(user.id) : null,
           createdBy: name,
           createdType: role,
@@ -225,7 +239,7 @@ export const createBankReceipt = async (
     res.status(201).json(receipt);
   } catch (error) {
     console.log(error);
-
+  removeProofFile(paymentProof);
     res.status(500).json({
       message: "Unable to create Bank Receipt",
     });

@@ -23,9 +23,9 @@ export const createModelYear = async (req: VendorAuthedRequest, res: Response) =
     if (!(await assertOwned(brand, vendorId, res, "Brand"))) return;
     if (!(await assertOwned(model, vendorId, res, "Model"))) return;
 
-    if (brand.categoryId !== categoryId)
+    if (brand?.categoryId !== categoryId)
       return sendError(res, 400, "Brand does not belong to selected category");
-    if (model.brandId !== brandId || model.categoryId !== categoryId)
+    if (model?.brandId !== brandId || model.categoryId !== categoryId)
       return sendError(res, 400, "Model does not belong to selected brand/category");
 
     const existing = await prisma.modelYear.findFirst({

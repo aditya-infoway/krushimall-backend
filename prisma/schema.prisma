@@ -1365,7 +1365,7 @@ model CashPayment {
   amount Float
 
   narration String?
-
+  paymentProof String?
   createdById Int?
   createdBy   String?
   createdType String?
@@ -1422,7 +1422,7 @@ model BankPayment {
   clearDate  DateTime?
 
   narration String?
-
+  paymentProof String?
   createdType String?
   createdBy   String?
   createdById Int?
@@ -1459,7 +1459,7 @@ model Contra {
   amount Float
 
   narration String?
-
+    paymentProof String?
   createdType String? @default("Manual")
   createdBy   String?
   createdById Int?
@@ -1496,6 +1496,7 @@ model CashReceipt {
 
   amount    Float
   narration String?
+    paymentProof String?
   type      String  @default("CR")
 
   company       Company       @relation(fields: [companyId], references: [id])
@@ -1554,7 +1555,7 @@ model BankReceipt {
   chequeClearDate DateTime?
 
   narration String?
-
+  paymentProof String?
   createdType String?
   createdBy   String?
   createdById Int?
@@ -1988,6 +1989,7 @@ model WebUser {
   webOrders WebOrder[]
   couponUsages CouponUsage[]
   webReviews WebReview[] 
+    contactMessages ContactMessage[] 
 }
 
 model WebVendor {
@@ -3519,4 +3521,25 @@ model WebReview {
 
   @@index([productType, productId])
   @@index([webUserId])
+}
+model ContactMessage {
+  id        Int      @id @default(autoincrement())
+  webUserId Int
+  webUser   WebUser  @relation(fields: [webUserId], references: [id], onDelete: Cascade)
+
+  name      String
+  email     String
+  phone     String?
+  subject   String?
+  message   String   @db.Text
+
+  /// NEW | READ | RESOLVED
+  status    String   @default("NEW")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([webUserId])
+  @@index([status])
+  @@index([createdAt])
 }

@@ -11,7 +11,7 @@ import {
   printCashReceipt,
   getPendingImplementLeads,
 } from "../controllers/cashReceipt.js";
-
+import { upload } from "../middleware/upload.js"; 
 const router = express.Router();
 
 router.get("/", verifyToken, getcashReceipt);
@@ -21,7 +21,7 @@ router.get("/voucher", getCashReceiptVoucher);
 router.get("/implement-leads/pending", verifyToken, getPendingImplementLeads);
 
 router.get("/:id", getcashReceiptById);
-router.post("/", verifyToken, createCashReceipt);
+router.post("/", verifyToken, upload.single("paymentProof"), createCashReceipt);
 router.put("/:id", verifyToken, updateCashReceipt);
 router.delete("/:id", verifyToken, deleteCashReceipt);
 router.get("/export/excel", exportCashReceiptExcel);

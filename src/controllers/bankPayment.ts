@@ -2,7 +2,17 @@ import prisma from "../lib/prisma.js";
 import { Request, Response } from "express";
 import { generateBankPaymentVoucher } from "../utils/generateBankPaymentVoucher.js";
 import ExcelJS from "exceljs";
+import fs from "fs";
+import path from "path";
 
+const getProofPath = (file?: Express.Multer.File) =>
+  file ? `/uploads/${file.filename}` : null;
+
+const removeProofFile = (filePath?: string | null) => {
+  if (!filePath) return;
+  const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+  fs.unlink(fullPath, () => {});
+};
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 
 const PURCHASE_TYPE_CONFIG: Record<string, { type: string; field: string }> = {
@@ -145,7 +155,9 @@ export const getBankPaymentById = async (req: Request, res: Response) => {
 };
 
 export const createBankPayment = async (req: Request, res: Response) => {
+    const paymentProof = getProofPath(req.file); 
   try {
+    
     const {
       companyId,
       financialYearId,
@@ -170,6 +182,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
       !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
 
     if (role === "BRANCH" && !user?.branchId) {
+            removeProofFile(paymentProof);
       return res.status(400).json({
         success: false,
         message: "Branch ID missing from token — cannot create bank payment",
@@ -180,12 +193,14 @@ export const createBankPayment = async (req: Request, res: Response) => {
     const paymentAmount = Number(amount || 0);
 
     if (paymentAmount <= 0) {
+         removeProofFile(paymentProof);
       return res
         .status(400)
         .json({ message: "Amount must be greater than zero" });
     }
 
     if (Number(bankAccountId) === Number(oppAccountId)) {
+           removeProofFile(paymentProof);
       return res.status(400).json({
         message: "Bank Account and Opp. Account cannot be the same",
       });
@@ -204,6 +219,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
       const config = PURCHASE_TYPE_CONFIG[purchaseType];
 
       if (!config) {
+             removeProofFile(paymentProof);
         return res.status(400).json({ message: "Invalid purchase type" });
       }
 
@@ -213,10 +229,12 @@ export const createBankPayment = async (req: Request, res: Response) => {
       );
 
       if (pending === null) {
+             removeProofFile(paymentProof);
         return res.status(404).json({ message: "Purchase bill not found" });
       }
 
       if (paymentAmount > pending) {
+             removeProofFile(paymentProof);
         return res.status(400).json({
           message: `Amount cannot exceed pending amount ₹${pending.toLocaleString(
             "en-IN",
@@ -241,6 +259,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
     });
 
     if (!bankAccount) {
+           removeProofFile(paymentProof);
       return res
         .status(404)
         .json({ message: "Selected bank account was not found" });
@@ -250,6 +269,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
       bankAccount.drCr === "Dr" ? Number(bankAccount.closingBalance || 0) : 0;
 
     if (availableBalance < paymentAmount) {
+           removeProofFile(paymentProof);
       return res.status(400).json({
         message: `Insufficient balance in ${bankAccount.accountName}. Available balance: ₹${availableBalance.toLocaleString(
           "en-IN",
@@ -284,6 +304,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
 
           amount: paymentAmount,
           narration,
+             paymentProof,
           paymentMode,
           chequeNo,
           chequeDate: chequeDate ? new Date(chequeDate) : null,
@@ -312,7 +333,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
     res.status(201).json(payment);
   } catch (err) {
     console.log(err);
-
+    removeProofFile(paymentProof);
     res.status(500).json({
       message: "Unable to create Bank Payment",
     });
