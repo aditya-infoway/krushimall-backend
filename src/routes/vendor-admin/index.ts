@@ -21,6 +21,8 @@ import vendorImplementRoutes from "../vendor-admin/vendorImplement.js";
 import vendorImplementWebsiteVariantRoutes from "../vendor-admin/vendorImplementWebsiteVariant.js";
 import vendorSubSubCategoryRoutes from "../vendor-admin/vendorSubSubCategory.js";
 import websiteVariantRoutes from "./websiteVariant.js";
+import contactRoutes from "./contact.js";
+import reviewRoutes from "./review.js";
 const router = Router();
 
 router.use("/category", vendorCategoryRoutes);
@@ -46,5 +48,6 @@ router.use("/master/implement-colour", vendorImplementColourRoutes);
 router.use("/master/implement-variant", vendorImplementVariantPricingRoutes);
 router.use("/master/implement", vendorImplementRoutes);
 router.use("/master/implement-website-variant", vendorImplementWebsiteVariantRoutes);
-
+router.use("/contact", contactRoutes);
+router.use("/reviews", reviewRoutes);
 export default router;

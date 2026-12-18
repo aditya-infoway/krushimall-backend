@@ -1,5 +1,5 @@
 import express from "express";
-import { verifyToken } from "../../middleware/middleware.js";
+import { verifyWebToken } from "../../middleware/verifyWebToken.js";
 import {
   createContactMessage,
   getContactMessages,
@@ -9,10 +9,10 @@ import {
 const router = express.Router();
 
 // public — guest bhi bhej sake
-router.post("/", createContactMessage);
+router.post("/", verifyWebToken,createContactMessage);
 
 // admin panel only
-router.get("/", verifyToken, getContactMessages);
-router.patch("/:id/status", verifyToken, updateContactStatus);
+router.get("/", verifyWebToken, getContactMessages);
+router.patch("/:id/status", verifyWebToken, updateContactStatus);
 
 export default router;

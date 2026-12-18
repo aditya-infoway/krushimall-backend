@@ -219,3 +219,81 @@ export const deleteMyReview = async (req: WebAuthedRequest, res: Response) => {
       .json({ success: false, message: "Failed to delete review" });
   }
 };
+// ---------- GET /api/vendoradmin/reviews?page=1&limit=50&productType=&rating= ----------
+// ADMIN: saare reviews + product ka naam
+export const getAllReviews = async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const productType = parseProductType(req.query.productType);
+    const rating = Number(req.query.rating);
+
+    const where: any = {};
+    if (productType) where.productType = productType;
+    if (Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+      where.rating = rating;
+    }
+
+    const [reviews, total] = await Promise.all([
+      prisma.webReview.findMany({
+        where,
+        orderBy: { id: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.webReview.count({ where }),
+    ]);
+
+    // Product ka naam (WebReview me relation nahi hai, isliye alag se lete hain)
+    const productIds = reviews
+      .filter((r) => r.productType === "PRODUCT")
+      .map((r) => r.productId);
+    const tractorIds = reviews
+      .filter((r) => r.productType === "TRACTOR")
+      .map((r) => r.productId);
+
+    const [products, tractors] = await Promise.all([
+      productIds.length
+        ? (prisma as any).product.findMany({ where: { id: { in: productIds } } })
+        : [],
+      // ⚠️ tractor model ka naam apne schema ke hisaab se badlo (websiteVariant?)
+      tractorIds.length
+        ? (prisma as any).websiteVariant.findMany({
+            where: { id: { in: tractorIds } },
+          })
+        : [],
+    ]);
+
+    const nameOf = (p: any) => p?.productName ?? p?.name ?? p?.title ?? null;
+    const productMap = new Map<number, string | null>(
+      products.map((p: any) => [p.id, nameOf(p)]),
+    );
+    const tractorMap = new Map<number, string | null>(
+      tractors.map((t: any) => [t.id, nameOf(t)]),
+    );
+
+    const data = reviews.map((r) => ({
+      ...r,
+      productName:
+        (r.productType === "TRACTOR"
+          ? tractorMap.get(r.productId)
+          : productMap.get(r.productId)) || `#${r.productId}`,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      reviews: data,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    console.error("getAllReviews error:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch reviews" });
+  }
+};
