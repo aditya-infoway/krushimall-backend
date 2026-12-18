@@ -287,9 +287,11 @@ export const updateImplementVariantPricing = async (
           "Model does not belong to this brand/category",
         );
 
-      const masterVariant = await prisma.implementVariantMaster.findUnique({
-        where: { id: targetVariantId },
-      });
+    const masterVariant = targetVariantId
+        ? await prisma.implementVariantMaster.findUnique({
+            where: { id: targetVariantId },
+          })
+        : null;
       if (
         !masterVariant ||
         masterVariant.modelId !== targetModelId ||
