@@ -4,7 +4,7 @@ import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
 import { WebAuthedRequest } from "../../type/webAuthRequest.js";
 
-const ALLOWED_TYPES = ["TRACTOR", "PRODUCT"] as const;
+const ALLOWED_TYPES = ["TRACTOR", "PRODUCT", "EQUIPMENT"] as const;
 type ReviewProductType = (typeof ALLOWED_TYPES)[number];
 
 const parseProductType = (value: unknown): ReviewProductType | null => {
@@ -29,7 +29,8 @@ export const getReviews = async (req: Request, res: Response) => {
 
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
-    const where = { productType, productId };
+    // TEMP: return all reviews regardless of productType/productId
+    const where = {}; // later restore: { productType, productId }
 
     const [reviews, agg, grouped] = await Promise.all([
       prisma.webReview.findMany({
@@ -92,8 +93,8 @@ export const getReviews = async (req: Request, res: Response) => {
 };
 
 // ---------- POST /api/reviews ----------
-// body: { productType: "TRACTOR" | "PRODUCT", productId, rating, comment }
-// AUTH required (verifyWebToken). userName account se aata hai, body se nahi.
+// body: { productType: "TRACTOR" | "PRODUCT" | "EQUIPMENT", productId, rating, comment }
+// AUTH required (verifyWebToken).
 export const createReview = async (req: WebAuthedRequest, res: Response) => {
   try {
     const userId = req.user!.id;
@@ -126,23 +127,45 @@ export const createReview = async (req: WebAuthedRequest, res: Response) => {
       });
     }
 
-    // product exist karta hai ya nahi
-    if (productType === "PRODUCT") {
-      const product = await prisma.product.findUnique({
-        where: { id: productId },
-        select: { id: true },
-      });
-      if (!product) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Product not found" });
-      }
-    }
-    // ⚠️ TRACTOR ke liye bhi yahi check lagao apne tractor model ke naam se, e.g.
-    // const tractor = await prisma.tractor.findUnique({ where: { id: productId }, select: { id: true } });
-    // if (!tractor) return res.status(404).json({ success: false, message: "Tractor not found" });
+    // Validate entity existence by type
+    // if (productType === "PRODUCT") {
+    //   const product = await prisma.product.findUnique({
+    //     where: { id: productId },
+    //     select: { id: true },
+    //   });
+    //   if (!product) {
+    //     return res
+    //       .status(404)
+    //       .json({ success: false, message: "Product not found" });
+    //   }
+    // }
 
-    // ⚠️ WebUser mein name ka field `name` maana hai — apna actual field (name / fullName) yahan badlo
+    // if (productType === "TRACTOR") {
+    //   // ⚠️ Adjust `websiteVariant` / `tractor` to match your schema table used by /tractor/:id
+    //   const tractor = await (prisma as any).websiteVariant.findUnique({
+    //     where: { id: productId },
+    //     select: { id: true },
+    //   });
+    //   if (!tractor) {
+    //     return res
+    //       .status(404)
+    //       .json({ success: false, message: "Tractor not found" });
+    //   }
+    // }
+
+    // if (productType === "EQUIPMENT") {
+    //   // ⚠️ Adjust `equipment` to your actual Prisma model name
+    //   const equipment = await (prisma as any).equipment.findUnique({
+    //     where: { id: productId },
+    //     select: { id: true },
+    //   });
+    //   if (!equipment) {
+    //     return res
+    //       .status(404)
+    //       .json({ success: false, message: "Equipment not found" });
+    //   }
+    // }
+
     const user = await prisma.webUser.findUnique({
       where: { id: userId },
       select: { name: true },
@@ -155,7 +178,6 @@ export const createReview = async (req: WebAuthedRequest, res: Response) => {
         productId,
         rating: ratingNum,
         comment: trimmedComment,
-
         userName:
           String(userName ?? "")
             .trim()
@@ -186,7 +208,6 @@ export const createReview = async (req: WebAuthedRequest, res: Response) => {
 };
 
 // ---------- DELETE /api/reviews/:id ----------
-// sirf apna review delete kar sakta hai
 export const deleteMyReview = async (req: WebAuthedRequest, res: Response) => {
   try {
     const userId = req.user!.id;
@@ -219,8 +240,8 @@ export const deleteMyReview = async (req: WebAuthedRequest, res: Response) => {
       .json({ success: false, message: "Failed to delete review" });
   }
 };
+
 // ---------- GET /api/vendoradmin/reviews?page=1&limit=50&productType=&rating= ----------
-// ADMIN: saare reviews + product ka naam
 export const getAllReviews = async (req: Request, res: Response) => {
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -244,32 +265,39 @@ export const getAllReviews = async (req: Request, res: Response) => {
       prisma.webReview.count({ where }),
     ]);
 
-    // Product ka naam (WebReview me relation nahi hai, isliye alag se lete hain)
     const productIds = reviews
       .filter((r) => r.productType === "PRODUCT")
       .map((r) => r.productId);
+
     const tractorIds = reviews
       .filter((r) => r.productType === "TRACTOR")
       .map((r) => r.productId);
 
-    const [products, tractors] = await Promise.all([
+    const equipmentIds = reviews
+      .filter((r) => r.productType === "EQUIPMENT")
+      .map((r) => r.productId);
+
+    const [products, tractors, equipments] = await Promise.all([
       productIds.length
-        ? (prisma as any).product.findMany({ where: { id: { in: productIds } } })
-        : [],
-      // ⚠️ tractor model ka naam apne schema ke hisaab se badlo (websiteVariant?)
-      tractorIds.length
-        ? (prisma as any).websiteVariant.findMany({
-            where: { id: { in: tractorIds } },
+        ? (prisma as any).product.findMany({
+            where: { id: { in: productIds } },
           })
         : [],
+      // ⚠️ adjust to your actual tractor model
+      [], // TEMP: tractor lookup disabled
+      [], // TEMP: equipment lookup disabled
     ]);
 
     const nameOf = (p: any) => p?.productName ?? p?.name ?? p?.title ?? null;
+
     const productMap = new Map<number, string | null>(
       products.map((p: any) => [p.id, nameOf(p)]),
     );
     const tractorMap = new Map<number, string | null>(
       tractors.map((t: any) => [t.id, nameOf(t)]),
+    );
+    const equipmentMap = new Map<number, string | null>(
+      equipments.map((e: any) => [e.id, nameOf(e)]),
     );
 
     const data = reviews.map((r) => ({
@@ -277,7 +305,9 @@ export const getAllReviews = async (req: Request, res: Response) => {
       productName:
         (r.productType === "TRACTOR"
           ? tractorMap.get(r.productId)
-          : productMap.get(r.productId)) || `#${r.productId}`,
+          : r.productType === "EQUIPMENT"
+            ? equipmentMap.get(r.productId)
+            : productMap.get(r.productId)) || `#${r.productId}`,
     }));
 
     return res.status(200).json({

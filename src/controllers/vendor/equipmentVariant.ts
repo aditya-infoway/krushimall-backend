@@ -4,10 +4,7 @@ import prisma from "../../lib/prisma.js";
 // ============================================================
 // CREATE
 // ============================================================
-export const createEquipmentVariant = async (
-  req: Request,
-  res: Response,
-) => {
+export const createEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const vendorAuth = (req as any).vendor;
 
@@ -24,13 +21,42 @@ export const createEquipmentVariant = async (
       });
     }
 
+    // Owner: linked admin first, else the admin who owns the selected category
+    const category = req.body.categoryId
+      ? await prisma.implementCategory.findUnique({
+          where: { id: Number(req.body.categoryId) },
+          select: { vendorId: true },
+        })
+      : null;
+    const vendorAdminId = vendor.vendorAdminId ?? category?.vendorId ?? null;
+
+    if (!vendorAdminId) {
+      return res.status(400).json({
+        success: false,
+        message: "No vendor admin found for the selected category.",
+      });
+    }
+
+    // Vendor must not control these fields
+    const {
+      status: _s,
+      vendorAdminId: _a,
+      vendorId: _v,
+      createdType: _t,
+      createdById: _c,
+      createdBy: _b,
+      ...safeBody
+    } = req.body;
+
     const variant = await prisma.equipmentVariant.create({
       data: {
-        ...req.body,
+        // ...req.body,
+        ...safeBody,
 
         status: "DRAFT",
 
         vendorId: vendor.id,
+        vendorAdminId,
         createdById: vendorAuth.userId,
         createdBy: vendor.name,
         createdType: "VENDOR",
@@ -54,10 +80,7 @@ export const createEquipmentVariant = async (
 // ============================================================
 // LIST
 // ============================================================
-export const getEquipmentVariants = async (
-  req: Request,
-  res: Response,
-) => {
+export const getEquipmentVariants = async (req: Request, res: Response) => {
   try {
     const vendorAuth = (req as any).vendor;
 
@@ -100,10 +123,7 @@ export const getEquipmentVariants = async (
 // ============================================================
 // GET BY ID
 // ============================================================
-export const getEquipmentVariantById = async (
-  req: Request,
-  res: Response,
-) => {
+export const getEquipmentVariantById = async (req: Request, res: Response) => {
   try {
     const vendorAuth = (req as any).vendor;
 
@@ -196,10 +216,7 @@ export const getPublicEquipmentVariantById = async (
       const extraProducts = await prisma.equipmentVariant.findMany({
         where: {
           id: {
-            notIn: [
-              current.id,
-              ...similarProducts.map((item) => item.id),
-            ],
+            notIn: [current.id, ...similarProducts.map((item) => item.id)],
           },
           status: "ACTIVE",
           categoryId: current.categoryId,
@@ -246,10 +263,7 @@ export const getPublicEquipmentVariantById = async (
 // ============================================================
 // UPDATE
 // ============================================================
-export const updateEquipmentVariant = async (
-  req: Request,
-  res: Response,
-) => {
+export const updateEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const vendorAuth = (req as any).vendor;
 
@@ -293,12 +307,23 @@ export const updateEquipmentVariant = async (
       });
     }
 
+    const {
+      status: _s,
+      vendorAdminId: _a,
+      vendorId: _v,
+      createdType: _t,
+      createdById: _c,
+      createdBy: _b,
+      ...safeBody
+    } = req.body;
+
     const updatedVariant = await prisma.equipmentVariant.update({
       where: {
         id: equipmentId,
       },
       data: {
-        ...req.body,
+        // ...req.body,
+        ...safeBody,
 
         // Never allow vendor ownership to be changed
         vendorId: vendor.id,
@@ -323,10 +348,7 @@ export const updateEquipmentVariant = async (
 // ============================================================
 // SAVE STEP
 // ============================================================
-export const saveStep = async (
-  req: Request,
-  res: Response,
-) => {
+export const saveStep = async (req: Request, res: Response) => {
   try {
     const vendorAuth = (req as any).vendor;
 
@@ -360,8 +382,22 @@ export const saveStep = async (
     // ========================================================
     // BODY DATA
     // ========================================================
+    // const bodyData: Record<string, any> = {
+    //   ...req.body,
+    // };
+
+    const {
+      status: _s,
+      vendorAdminId: _a,
+      vendorId: _v,
+      createdType: _t,
+      createdById: _c,
+      createdBy: _b,
+      ...safeBody
+    } = req.body;
+
     const bodyData: Record<string, any> = {
-      ...req.body,
+      ...safeBody,
     };
 
     // ========================================================
@@ -418,10 +454,7 @@ export const saveStep = async (
 // ============================================================
 // SUBMIT
 // ============================================================
-export const submitEquipmentVariant = async (
-  req: Request,
-  res: Response,
-) => {
+export const submitEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const vendorAuth = (req as any).vendor;
 
@@ -459,9 +492,9 @@ export const submitEquipmentVariant = async (
       data: {
         agreed: true,
         isCompleted: true,
-        status: "ACTIVE",
-        currentStep:
-          req.body.currentStep ?? variant.currentStep,
+        // status: "ACTIVE",
+         status: "PENDING",
+        currentStep: req.body.currentStep ?? variant.currentStep,
       },
     });
 
@@ -483,10 +516,7 @@ export const submitEquipmentVariant = async (
 // ============================================================
 // DELETE
 // ============================================================
-export const deleteEquipmentVariant = async (
-  req: Request,
-  res: Response,
-) => {
+export const deleteEquipmentVariant = async (req: Request, res: Response) => {
   try {
     const vendorAuth = (req as any).vendor;
 

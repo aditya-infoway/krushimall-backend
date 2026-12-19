@@ -66,7 +66,7 @@ const buildPricing = (src: any) => {
 };
 
 // ==========================================
-// VALIDATE MASTER VARIANT
+// VALIDATE MASTER VARIANT (Super Admin rows only)
 // ==========================================
 
 const validateMasterVariant = async (
@@ -82,6 +82,7 @@ const validateMasterVariant = async (
       brandId,
       modelId,
       status: "ACTIVE",
+      vendorId: null,
     },
   });
 };
@@ -136,11 +137,12 @@ export const createImplementVariant = async (
       });
     }
 
-    // Duplicate check
+    // Duplicate check (Super Admin only)
     const existing = await prisma.implementVariant.findFirst({
       where: {
         modelId: Number(modelId),
         variantId: masterVariant.id,
+        vendorId: null,
       },
     });
 
@@ -161,6 +163,7 @@ export const createImplementVariant = async (
         modelId: masterVariant.modelId,
 
         status: status || "ACTIVE",
+        vendorId: null,
 
         ...buildPricing(req.body),
       },
@@ -193,6 +196,7 @@ export const getImplementVariants = async (
 ) => {
   try {
     const variants = await prisma.implementVariant.findMany({
+      where: { vendorId: null },
       orderBy: {
         id: "desc",
       },
@@ -252,8 +256,8 @@ export const getImplementVariantById = async (
   try {
     const id = Number(req.params.id);
 
-    const variant = await prisma.implementVariant.findUnique({
-      where: { id },
+    const variant = await prisma.implementVariant.findFirst({
+      where: { id, vendorId: null },
       include: variantInclude,
     });
 
@@ -298,8 +302,8 @@ export const updateImplementVariant = async (
       status,
     } = req.body;
 
-    const existing = await prisma.implementVariant.findUnique({
-      where: { id },
+    const existing = await prisma.implementVariant.findFirst({
+      where: { id, vendorId: null },
     });
 
     if (!existing) {
@@ -331,11 +335,12 @@ export const updateImplementVariant = async (
       });
     }
 
-    // Duplicate check excluding current record
+    // Duplicate check excluding current record (Super Admin only)
     const duplicate = await prisma.implementVariant.findFirst({
       where: {
         modelId: Number(modelId),
         variantId: masterVariant.id,
+        vendorId: null,
         NOT: {
           id,
         },
@@ -397,6 +402,17 @@ export const deleteImplementVariant = async (
 ) => {
   try {
     const id = Number(req.params.id);
+
+    const existing = await prisma.implementVariant.findFirst({
+      where: { id, vendorId: null },
+    });
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Variant not found",
+      });
+    }
 
     await prisma.implementVariant.delete({
       where: { id },
