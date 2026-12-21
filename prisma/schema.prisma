@@ -450,6 +450,9 @@ model WebsiteVariant {
   isUpcoming                Boolean          @default(false)
   enquiryCount              Int              @default(0)
   wishlistedBy              Wishlist[]
+
+  vendorRequests VendorWebsiteVariant[] @relation("MasterVendorRequests")
+
     @@index([vendorAdminId])
       @@index([clonedFromId])
 }
@@ -2035,6 +2038,9 @@ model WebVendor {
   coupons Coupon[]
  
   usedWebsiteVariants UsedWebsiteVariant[]
+
+  vendorWebsiteVariants VendorWebsiteVariant[]
+
 }
 
 model WebsiteEnquiry {
@@ -2459,6 +2465,8 @@ model VendorAdmin {
   implementColours        ImplementColour[]
   implements              Implement[]
   equipmentVariants EquipmentVariant[]
+
+  vendorWebsiteVariants VendorWebsiteVariant[] @relation("VendorAdminWebsiteRequests")
 }
 
 model VendorBrand {
@@ -3542,4 +3550,55 @@ model ContactMessage {
   @@index([webUserId])
   @@index([status])
   @@index([createdAt])
+}
+
+
+
+model VendorWebsiteVariant {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  status      String  @default("INACTIVE") // INACTIVE = pending (hidden), ACTIVE = live on website
+  isCompleted Boolean @default(false)
+
+  // who submitted
+  vendorId Int
+  vendor   WebVendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  // which VendorAdmin master was picked (source of pre-fill)
+  masterWebsiteVariantId Int
+  masterWebsiteVariant   WebsiteVariant @relation("MasterVendorRequests", fields: [masterWebsiteVariantId], references: [id], onDelete: Cascade)
+
+  // routed to approving VendorAdmin
+  vendorAdminId Int?
+  vendorAdmin   VendorAdmin? @relation("VendorAdminWebsiteRequests", fields: [vendorAdminId], references: [id])
+
+  // everything vendor changed/added on top of the master (any field name is allowed here)
+  overrides Json @default("{}")
+
+  // ---- promoted columns: copied from `overrides` so the website can filter/sort ----
+  productName     String?
+  variantCode     String?
+  exShowroomPrice Float?
+  onRoadPrice     Float?
+  offerPrice      Float?
+  horsePower      Int?
+  fuelType        String?
+  driveType       String?
+  stockStatus     String?
+  state           String?
+  city            String?
+  isUpcoming      Boolean @default(false)
+  enquiryCount    Int     @default(0)
+
+  createdById Int?
+  createdBy   String?
+  createdType String? // "VENDOR"
+
+  @@index([vendorId])
+  @@index([vendorAdminId])
+  @@index([masterWebsiteVariantId])
+  @@index([status])
+  @@index([isUpcoming])
 }

@@ -1,133 +1,176 @@
 import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
-import * as WebsiteVariantController from "../websiteVariant.js";
 
-// Create
-export const createWebsiteVariant = async (req: Request, res: Response) => {
+const MASTER_INCLUDE = {
+  category: true,
+  brand: true,
+  model: true,
+  variant: true,
+  modelYear: true,
+};
+
+const PROMOTED = [
+  "productName",
+  "variantCode",
+  "exShowroomPrice",
+  "onRoadPrice",
+  "offerPrice",
+  "horsePower",
+  "fuelType",
+  "driveType",
+  "stockStatus",
+  "state",
+  "city",
+] as const;
+
+const pickPromoted = (src: any) => {
+  const out: any = {};
+  for (const k of PROMOTED) {
+    if (src?.[k] !== undefined && src?.[k] !== null && src?.[k] !== "")
+      out[k] = src[k];
+  }
+  if (src?.isUpcoming !== undefined && src?.isUpcoming !== null)
+    out.isUpcoming = !!src.isUpcoming;
+  return out;
+};
+
+const merge = (r: any) => {
+  const master = r.masterWebsiteVariant ?? {};
+  const ov = r.overrides && typeof r.overrides === "object" ? r.overrides : {};
+  const merged: any = { ...master, ...ov };
+  for (const k of PROMOTED)
+    if (r[k] !== null && r[k] !== undefined) merged[k] = r[k];
+  if (r.isUpcoming !== undefined && r.isUpcoming !== null)
+    merged.isUpcoming = r.isUpcoming;
+  merged.id = r.id;
+  merged.requestId = r.id;
+  merged.masterWebsiteVariantId = r.masterWebsiteVariantId;
+  merged.status = r.status;
+  merged.isCompleted = r.isCompleted;
+  merged.createdAt = r.createdAt;
+  merged.updatedAt = r.updatedAt;
+  return merged;
+};
+
+// ---- Create ----
+export const createWebsiteVariant = async (req: any, res: Response) => {
   try {
-    const vendorAuth = (req as any).vendor;
-
+    const auth = req.vendor;
     const vendor = await prisma.webVendor.findUnique({
-      where: { id: vendorAuth.vendorId },
+      where: { id: auth.vendorId },
     });
+    if (!vendor)
+      return res
+        .status(404)
+        .json({ success: false, message: "Vendor not found" });
 
-    if (!vendor) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
-    }
-
-    // Auto mode: clonedFromId sach me vendor admin ka completed record hona chahiye
-    if (req.body.entryMode === "AUTO" && req.body.clonedFromId) {
-      const source = await prisma.websiteVariant.findFirst({
-        where: {
-          id: Number(req.body.clonedFromId),
-
-          brandId: vendorAuth.brandId,
-          vendorAdminId: { not: null },
-          isCompleted: true,
-          status: "ACTIVE",
-        },
-        select: { id: true },
-      });
-
-      if (!source) {
-        return res.status(400).json({
+    const body = { ...req.body };
+    const masterId = Number(
+      body.masterWebsiteVariantId ?? body.clonedFromId ?? 0,
+    );
+    if (!masterId) {
+      return res
+        .status(400)
+        .json({
           success: false,
-          message: "Invalid source variant",
+          message: "masterWebsiteVariantId is required",
         });
+    }
+
+    const master = await prisma.websiteVariant.findFirst({
+      where: {
+        id: masterId,
+        brandId: vendor.brandId ?? undefined,
+        vendorAdminId: { not: null },
+        isCompleted: true,
+        status: "ACTIVE",
+      },
+    });
+    if (!master)
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid source variant" });
+
+    // Build overrides: everything the vendor sent except ownership/control fields
+    const overrides: Record<string, any> = { ...body };
+    delete overrides.masterWebsiteVariantId;
+    delete overrides.clonedFromId;
+    delete overrides.entryMode;
+    delete overrides.vendorId;
+    delete overrides.vendorAdminId;
+    delete overrides.createdById;
+    delete overrides.createdBy;
+    delete overrides.createdType;
+    delete overrides.status;
+    delete overrides.isCompleted;
+
+    // files → store in overrides too
+    const files = req.files as
+      | Record<string, Express.Multer.File[]>
+      | undefined;
+    if (files) {
+      for (const [field, arr] of Object.entries(files)) {
+        if (arr?.length) overrides[field] = `/uploads/${arr[0].filename}`;
       }
-
-      req.body.clonedFromId = source.id;
-      req.body.entryMode = "AUTO";
-    } else {
-      // Manual: client ki bheji hui values ignore karo
-      req.body.entryMode = "MANUAL";
-      delete req.body.clonedFromId;
     }
 
-    // Client in fields ko badal na sake
-    delete req.body.vendorAdminId;
+    const promoted = pickPromoted({ ...master, ...overrides });
 
-    req.body.vendorId = vendor.id;
-    req.body.createdById = vendorAuth.userId;
-    req.body.createdBy = vendor.name;
-    req.body.createdType = "VENDOR";
-
-    return WebsiteVariantController.createWebsiteVariant(req, res);
-  } catch (error) {
-    console.error("Vendor Create Website Variant:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to create Website Variant",
-    });
-  }
-};
-
-// List
-export const getWebsiteVariants = async (req: Request, res: Response) => {
-  try {
-    const vendorAuth = (req as any).vendor;
-
-    const vendor = await prisma.webVendor.findUnique({
-      where: {
-        id: vendorAuth.vendorId,
-      },
-    });
-
-    if (!vendor) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
-    }
-
-    const variants = await prisma.websiteVariant.findMany({
-      where: {
+    const created = await prisma.vendorWebsiteVariant.create({
+      data: {
         vendorId: vendor.id,
-      },
-      include: {
-        category: true,
-        brand: true,
-        model: true,
-        variant: true,
-        modelYear: true,
-      },
-      orderBy: {
-        id: "desc",
+        vendorAdminId: vendor.vendorAdminId ?? master.vendorAdminId ?? null,
+        masterWebsiteVariantId: master.id,
+        overrides: overrides as any,
+        ...promoted,
+        isUpcoming: promoted.isUpcoming ?? master.isUpcoming ?? false,
+        status: "INACTIVE",
+        isCompleted: false,
+        createdById: auth.userId ?? auth.vendorId,
+        createdBy: vendor.name,
+        createdType: "VENDOR",
       },
     });
 
-    return res.status(200).json({
+    return res.status(201).json({
       success: true,
-      data: variants,
+      data: created,
+      message: "Submitted. Waiting for VendorAdmin approval.",
     });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch Website Variants",
-    });
+  } catch (e) {
+    console.error("Vendor create:", e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to create" });
   }
 };
 
-
-// Auto mode dropdown ke liye: sirf is vendor ke apne, completed variants
-export const getSelectableWebsiteVariants = async (
-  req: Request,
-  res: Response,
-) => {
+// ---- List own ----
+export const getWebsiteVariants = async (req: any, res: Response) => {
   try {
-    const vendor = (req as any).vendor;
+    const items = await prisma.vendorWebsiteVariant.findMany({
+      where: { vendorId: req.vendor.vendorId },
+      include: { masterWebsiteVariant: { include: MASTER_INCLUDE } },
+      orderBy: { id: "desc" },
+    });
+    return res.json({ success: true, data: items.map(merge) });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ success: false, message: "Failed to fetch" });
+  }
+};
 
+// ---- Selectable masters (dropdown) — unchanged ----
+export const getSelectableWebsiteVariants = async (req: any, res: Response) => {
+  try {
+    const vendor = req.vendor;
     if (!vendor?.brandId) {
-      return res.status(400).json({
-        success: false,
-        message: "No brand assigned to your account. Please contact admin.",
-      });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "No brand assigned to your account.",
+        });
     }
     const variants = await prisma.websiteVariant.findMany({
       where: {
@@ -136,248 +179,149 @@ export const getSelectableWebsiteVariants = async (
         isCompleted: true,
         status: "ACTIVE",
       },
-      include: {
-        category: true,
-        brand: true,
-        model: true,
-        variant: true,
-        modelYear: true,
-      },
+      include: MASTER_INCLUDE,
       orderBy: { id: "desc" },
     });
-
-    return res.status(200).json({ success: true, data: variants });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch selectable Website Variants",
-    });
+    return res.json({ success: true, data: variants });
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch selectable" });
   }
 };
 
-
-// Get By Id
-export const getWebsiteVariantById = async (req: Request, res: Response) => {
+// ---- Get own by id ----
+export const getWebsiteVariantById = async (req: any, res: Response) => {
   try {
-    const vendorAuth = (req as any).vendor;
-
-    const vendor = await prisma.webVendor.findUnique({
-      where: {
-        id: vendorAuth.vendorId,
-      },
+    const item = await prisma.vendorWebsiteVariant.findFirst({
+      where: { id: Number(req.params.id), vendorId: req.vendor.vendorId },
+      include: { masterWebsiteVariant: { include: MASTER_INCLUDE } },
     });
+    if (!item)
+      return res.status(404).json({ success: false, message: "Not found" });
+    return res.json({ success: true, data: merge(item) });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ success: false, message: "Failed to fetch" });
+  }
+};
 
-    if (!vendor) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
+// ---- shared update helper ----
+const updateOwn = async (req: any, res: Response, resetStatus: boolean) => {
+  try {
+    const id = Number(req.params.id);
+    const owned = await prisma.vendorWebsiteVariant.findFirst({
+      where: { id, vendorId: req.vendor.vendorId },
+    });
+    if (!owned)
+      return res.status(404).json({ success: false, message: "Not found" });
+
+    const incoming: Record<string, any> = { ...req.body };
+    delete incoming.vendorId;
+    delete incoming.vendorAdminId;
+    delete incoming.createdById;
+    delete incoming.createdBy;
+    delete incoming.createdType;
+    delete incoming.masterWebsiteVariantId;
+    delete incoming.status;
+    delete incoming.isCompleted;
+
+    const files = req.files as
+      | Record<string, Express.Multer.File[]>
+      | undefined;
+    if (files) {
+      for (const [field, arr] of Object.entries(files)) {
+        if (arr?.length) incoming[field] = `/uploads/${arr[0].filename}`;
+      }
     }
 
-    const variant = await prisma.websiteVariant.findFirst({
-      where: {
-        id: Number(req.params.id),
-        vendorId: vendor.id,
-      },
-      include: {
-        category: true,
-        brand: true,
-        model: true,
-        variant: true,
-        modelYear: true,
+    const prevOverrides =
+      owned.overrides && typeof owned.overrides === "object"
+        ? (owned.overrides as any)
+        : {};
+    const overrides = { ...prevOverrides, ...incoming };
+
+    const master = await prisma.websiteVariant.findUnique({
+      where: { id: owned.masterWebsiteVariantId },
+    });
+    const promoted = pickPromoted({ ...(master ?? {}), ...overrides });
+
+    const data: any = {
+      overrides: overrides as any,
+      ...promoted,
+    };
+    if (resetStatus) data.status = "INACTIVE";
+
+    const updated = await prisma.vendorWebsiteVariant.update({
+      where: { id },
+      data,
+    });
+    return res.json({ success: true, data: updated });
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to update" });
+  }
+};
+
+export const updateWebsiteVariant = (req: any, res: Response) =>
+  updateOwn(req, res, true);
+export const saveStep = (req: any, res: Response) => updateOwn(req, res, false);
+
+// ---- Submit ----
+export const submitWebsiteVariant = async (req: any, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const owned = await prisma.vendorWebsiteVariant.findFirst({
+      where: { id, vendorId: req.vendor.vendorId },
+      select: { id: true },
+    });
+    if (!owned)
+      return res.status(404).json({ success: false, message: "Not found" });
+
+    const updated = await prisma.vendorWebsiteVariant.update({
+      where: { id },
+      data: {
+        isCompleted: true,
+        status: "INACTIVE", // still pending until VendorAdmin toggles ACTIVE
+        overrides: {
+          ...(((await prisma.vendorWebsiteVariant.findUnique({ where: { id } }))
+            ?.overrides as any) || {}),
+          agreed: true,
+        } as any,
       },
     });
-
-    if (!variant) {
-      return res.status(404).json({
-        success: false,
-        message: "Website Variant not found",
-      });
-    }
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      data: variant,
+      data: updated,
+      message: "Submitted. Waiting for VendorAdmin approval.",
     });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch Website Variant",
-    });
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to submit" });
   }
 };
 
-// Update
-export const updateWebsiteVariant = async (req: Request, res: Response) => {
+// ---- Delete ----
+export const deleteWebsiteVariant = async (req: any, res: Response) => {
   try {
-    const vendorAuth = (req as any).vendor;
-
-    const vendor = await prisma.webVendor.findUnique({
-      where: {
-        id: vendorAuth.vendorId,
-      },
+    const id = Number(req.params.id);
+    const owned = await prisma.vendorWebsiteVariant.findFirst({
+      where: { id, vendorId: req.vendor.vendorId },
+      select: { id: true },
     });
-
-    if (!vendor) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
-    }
-
-    const websiteVariant = await prisma.websiteVariant.findFirst({
-      where: {
-        id: Number(req.params.id),
-        vendorId: vendor.id,
-      },
-    });
-
-    if (!websiteVariant) {
-      return res.status(404).json({
-        success: false,
-        message: "Website Variant not found",
-      });
-    }
-
-    return WebsiteVariantController.updateWebsiteVariant(req, res);
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update Website Variant",
-    });
-  }
-};
-
-// Save Step
-export const saveStep = async (req: Request, res: Response) => {
-  try {
-    const vendorAuth = (req as any).vendor;
-
-    const vendor = await prisma.webVendor.findUnique({
-      where: {
-        id: vendorAuth.vendorId,
-      },
-    });
-
-    if (!vendor) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
-    }
-
-    const websiteVariant = await prisma.websiteVariant.findFirst({
-      where: {
-        id: Number(req.params.id),
-        vendorId: vendor.id,
-      },
-    });
-
-    if (!websiteVariant) {
-      return res.status(404).json({
-        success: false,
-        message: "Website Variant not found",
-      });
-    }
-
-    return WebsiteVariantController.saveStep(req, res);
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to save step",
-    });
-  }
-};
-// Submit
-export const submitWebsiteVariant = async (req: Request, res: Response) => {
-  try {
-    const vendorAuth = (req as any).vendor;
-
-    const vendor = await prisma.webVendor.findUnique({
-      where: {
-        id: vendorAuth.vendorId,
-      },
-    });
-
-    if (!vendor) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
-    }
-
-    const websiteVariant = await prisma.websiteVariant.findFirst({
-      where: {
-        id: Number(req.params.id),
-        vendorId: vendor.id,
-      },
-    });
-
-    if (!websiteVariant) {
-      return res.status(404).json({
-        success: false,
-        message: "Website Variant not found",
-      });
-    }
-
-    return WebsiteVariantController.submitWebsiteVariant(req, res);
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to submit Website Variant",
-    });
-  }
-};
-
-// Delete
-export const deleteWebsiteVariant = async (req: Request, res: Response) => {
-  try {
-    const vendorAuth = (req as any).vendor;
-
-    const vendor = await prisma.webVendor.findUnique({
-      where: {
-        id: vendorAuth.vendorId,
-      },
-    });
-
-    if (!vendor) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
-    }
-
-    const websiteVariant = await prisma.websiteVariant.findFirst({
-      where: {
-        id: Number(req.params.id),
-        vendorId: vendor.id,
-      },
-    });
-
-    if (!websiteVariant) {
-      return res.status(404).json({
-        success: false,
-        message: "Website Variant not found",
-      });
-    }
-
-    return WebsiteVariantController.deleteWebsiteVariant(req, res);
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to delete Website Variant",
-    });
+    if (!owned)
+      return res.status(404).json({ success: false, message: "Not found" });
+    await prisma.vendorWebsiteVariant.delete({ where: { id } });
+    return res.json({ success: true, message: "Deleted" });
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to delete" });
   }
 };

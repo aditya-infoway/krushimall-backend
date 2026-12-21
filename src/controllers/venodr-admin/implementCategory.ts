@@ -12,8 +12,7 @@ export const createImplementCategory = async (
     const categoryName = String(
       req.body.categoryName || req.body.name || "",
     ).trim();
-    if (!categoryName)
-      return sendError(res, 400, "categoryName is required");
+    if (!categoryName) return sendError(res, 400, "categoryName is required");
 
     const existing = await prisma.implementCategory.findFirst({
       where: { vendorId, categoryName },
@@ -105,16 +104,13 @@ export const updateImplementCategory = async (
 
     const data: any = {};
     if (req.body.categoryName !== undefined || req.body.name !== undefined) {
-      const name = String(
-        req.body.categoryName ?? req.body.name ?? "",
-      ).trim();
+      const name = String(req.body.categoryName ?? req.body.name ?? "").trim();
       if (!name) return sendError(res, 400, "categoryName cannot be empty");
 
       const dup = await prisma.implementCategory.findFirst({
         where: { vendorId, categoryName: name, NOT: { id } },
       });
-      if (dup)
-        return sendError(res, 400, "Implement Category already exists");
+      if (dup) return sendError(res, 400, "Implement Category already exists");
       data.categoryName = name;
     }
     if (req.body.status !== undefined) data.status = req.body.status;

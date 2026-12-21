@@ -33,8 +33,6 @@ export const createWebsiteVariant = async (req: Request, res: Response) => {
       data: createData,
     });
 
-    
-
     return res.status(201).json({
       success: true,
       data: websiteVariant,
@@ -48,11 +46,11 @@ export const createWebsiteVariant = async (req: Request, res: Response) => {
       message: "Failed to create Website Variant",
     });
   }
-};   
+};
 
 // export const getWebsiteVariants = async (req: Request, res: Response) => {
 //   try {
-//     const { status, isUpcoming, publicOnly } = req.query;
+//     const { status, isUpcoming, publicOnly, hideVendorAdmin } = req.query;
 
 //     const where: any = {};
 
@@ -60,13 +58,17 @@ export const createWebsiteVariant = async (req: Request, res: Response) => {
 //       where.status = status;
 //     }
 
-//     // Only filter if the query parameter is provided
 //     if (isUpcoming !== undefined) {
 //       where.isUpcoming = isUpcoming === "true";
 //     }
 
-//     // Public website: vendor admin ke templates hide karo
+//     // Public website: hide vendor admin templates
 //     if (publicOnly === "true") {
+//       where.vendorAdminId = null;
+//     }
+
+//     // Super admin list: hide vendor admin templates, vendor products stay visible
+//     if (hideVendorAdmin === "true") {
 //       where.vendorAdminId = null;
 //     }
 
@@ -97,59 +99,109 @@ export const createWebsiteVariant = async (req: Request, res: Response) => {
 //     });
 //   }
 // };
+
+// Admin panel: returns any variant (including vendor admin templates)
+
 export const getWebsiteVariants = async (req: Request, res: Response) => {
   try {
     const { status, isUpcoming, publicOnly, hideVendorAdmin } = req.query;
+    const statusFilter = status ? String(status) : undefined;
+    const upcomingFilter =
+      isUpcoming !== undefined ? isUpcoming === "true" : undefined;
 
-    const where: any = {};
-
-    if (status) {
-      where.status = status;
-    }
-
-    if (isUpcoming !== undefined) {
-      where.isUpcoming = isUpcoming === "true";
-    }
-
-    // Public website: hide vendor admin templates
+    // ---- 1) PUBLIC WEBSITE: admin rows + approved vendor requests (merged) ----
     if (publicOnly === "true") {
-      where.vendorAdminId = null;
+      const adminWhere: any = { vendorAdminId: null };
+      if (statusFilter) adminWhere.status = statusFilter;
+      if (upcomingFilter !== undefined) adminWhere.isUpcoming = upcomingFilter;
+
+      const vendorWhere: any = { isCompleted: true };
+      if (statusFilter) vendorWhere.status = statusFilter;
+      if (upcomingFilter !== undefined) vendorWhere.isUpcoming = upcomingFilter;
+
+      const [admins, vendors] = await Promise.all([
+        prisma.websiteVariant.findMany({
+          where: adminWhere,
+          include: { category: true, brand: true, model: true, variant: true, modelYear: true },
+          orderBy: { id: "desc" },
+        }),
+        prisma.vendorWebsiteVariant.findMany({
+          where: vendorWhere,
+          include: {
+            masterWebsiteVariant: {
+              include: { category: true, brand: true, model: true, variant: true, modelYear: true },
+            },
+          },
+          orderBy: { id: "desc" },
+        }),
+      ]);
+
+      const adminCards = admins.map((r: any) => ({ ...r, source: "ADMIN" }));
+      const vendorCards = vendors.map((r: any) => {
+        const m = r.masterWebsiteVariant ?? {};
+        const ov = (r.overrides && typeof r.overrides === "object") ? r.overrides : {};
+        return {
+          ...m,
+          ...ov,
+          id: r.id,
+          requestId: r.id,
+          productName: r.productName ?? ov.productName ?? m.productName ?? null,
+          variantCode: r.variantCode ?? ov.variantCode ?? m.variantCode ?? null,
+          frontView: ov.frontView ?? m.frontView ?? null,
+          exShowroomPrice: r.exShowroomPrice ?? ov.exShowroomPrice ?? m.exShowroomPrice ?? null,
+          onRoadPrice: r.onRoadPrice ?? ov.onRoadPrice ?? m.onRoadPrice ?? null,
+          offerPrice: r.offerPrice ?? ov.offerPrice ?? m.offerPrice ?? null,
+          horsePower: r.horsePower ?? ov.horsePower ?? m.horsePower ?? null,
+          fuelType: r.fuelType ?? ov.fuelType ?? m.fuelType ?? null,
+          state: r.state ?? ov.state ?? m.state ?? null,
+          city: r.city ?? ov.city ?? m.city ?? null,
+          isUpcoming: r.isUpcoming ?? m.isUpcoming ?? false,
+          enquiryCount: r.enquiryCount ?? m.enquiryCount ?? 0,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+          status: r.status,
+          isCompleted: r.isCompleted,
+          category: m.category ?? null,
+          brand: m.brand ?? null,
+          model: m.model ?? null,
+          variant: m.variant ?? null,
+          modelYear: m.modelYear ?? null,
+          masterWebsiteVariantId: r.masterWebsiteVariantId,
+          source: "VENDOR_REQUEST",
+        };
+      });
+
+      const combined = [...adminCards, ...vendorCards].sort(
+        (a: any, b: any) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+
+      return res.status(200).json({ success: true, data: combined });
     }
 
-    // Super admin list: hide vendor admin templates, vendor products stay visible
-    if (hideVendorAdmin === "true") {
-      where.vendorAdminId = null;
-    }
+    // ---- 2) SUPERADMIN (and anything else): admin rows only, no vendor requests ----
+    const where: any = {};
+    if (statusFilter) where.status = statusFilter;
+    if (upcomingFilter !== undefined) where.isUpcoming = upcomingFilter;
+    if (hideVendorAdmin === "true") where.vendorAdminId = null;
 
     const variants = await prisma.websiteVariant.findMany({
       where,
-      include: {
-        category: true,
-        brand: true,
-        model: true,
-        variant: true,
-        modelYear: true,
-      },
-      orderBy: {
-        id: "desc",
-      },
+      include: { category: true, brand: true, model: true, variant: true, modelYear: true },
+      orderBy: { id: "desc" },
     });
 
-    return res.status(200).json({
-      success: true,
-      data: variants,
-    });
+    return res.status(200).json({ success: true, data: variants });
   } catch (error) {
     console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch Website Variants",
-    });
+    return res.status(500).json({ success: false, message: "Failed to fetch Website Variants" });
   }
 };
-// Admin panel: returns any variant (including vendor admin templates)
-export const getWebsiteVariantByIdAdmin  = async (req: Request, res: Response) => {
+
+export const getWebsiteVariantByIdAdmin = async (
+  req: Request,
+  res: Response,
+) => {
   try {
     const id = Number(req.params.id);
 
@@ -184,16 +236,128 @@ export const getWebsiteVariantByIdAdmin  = async (req: Request, res: Response) =
     });
   }
 };
+
+
+
+// export const getWebsiteVariantById = async (req: Request, res: Response) => {
+//   try {
+//     const id = Number(req.params.id);
+
+//     // vendor admin ke templates public me nahi dikhenge
+//     const current = await prisma.websiteVariant.findFirst({
+//       where: {
+//         id,
+//         vendorAdminId: null,
+//       },
+//       include: {
+//         brand: true,
+//         category: true,
+//         model: true,
+//         variant: true,
+//         modelYear: true,
+//       },
+//     });
+
+//     if (!current) {
+//       return res.status(404).json({
+//         success: false,
+//         message: "Website Variant not found",
+//       });
+//     }
+
+//     // ===========================
+//     // Similar Products
+//     // Same Brand + Same Category
+//     // ===========================
+
+//     const similarProducts = await prisma.websiteVariant.findMany({
+//       where: {
+//         id: {
+//           not: current.id,
+//         },
+//         status: "ACTIVE",
+//         vendorAdminId: null,
+//         categoryId: current.categoryId,
+//         brandId: current.brandId,
+//       },
+//       include: {
+//         brand: true,
+//         model: true,
+//       },
+//       take: 4,
+//     });
+
+//     // Fill remaining from same category if less than 4
+
+//     if (similarProducts.length < 4) {
+//       const extraProducts = await prisma.websiteVariant.findMany({
+//         where: {
+//           id: {
+//             notIn: [current.id, ...similarProducts.map((item) => item.id)],
+//           },
+//           status: "ACTIVE",
+//           vendorAdminId: null,
+//           categoryId: current.categoryId,
+//         },
+//         include: {
+//           brand: true,
+//           model: true,
+//         },
+//         take: 4 - similarProducts.length,
+//       });
+
+//       similarProducts.push(...extraProducts);
+//     }
+
+//     // ===========================
+//     // Related Products
+//     // Same Category
+//     // ===========================
+
+//     const relatedProducts = await prisma.websiteVariant.findMany({
+//       where: {
+//         id: {
+//           not: current.id,
+//         },
+//         status: "ACTIVE",
+//         vendorAdminId: null,
+//         categoryId: current.categoryId,
+//       },
+//       include: {
+//         brand: true,
+//         model: true,
+//       },
+//       orderBy: {
+//         createdAt: "desc",
+//       },
+//       take: 8,
+//     });
+
+//     return res.status(200).json({
+//       success: true,
+//       data: {
+//         ...current,
+//         similarProducts,
+//         relatedProducts,
+//       },
+//     });
+//   } catch (error) {
+//     console.error(error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch Website Variant",
+//     });
+//   }
+// };
+
 export const getWebsiteVariantById = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
-    // vendor admin ke templates public me nahi dikhenge
+    // ---- 1) Try SuperAdmin/global WebsiteVariant first (unchanged behavior) ----
     const current = await prisma.websiteVariant.findFirst({
-      where: {
-        id,
-        vendorAdminId: null,
-      },
+      where: { id, vendorAdminId: null },
       include: {
         brand: true,
         category: true,
@@ -203,101 +367,154 @@ export const getWebsiteVariantById = async (req: Request, res: Response) => {
       },
     });
 
-    if (!current) {
-      return res.status(404).json({
-        success: false,
-        message: "Website Variant not found",
-      });
-    }
-
-    // ===========================
-    // Similar Products
-    // Same Brand + Same Category
-    // ===========================
-
-    const similarProducts = await prisma.websiteVariant.findMany({
-      where: {
-        id: {
-          not: current.id,
-        },
-        status: "ACTIVE",
-        vendorAdminId: null,
-        categoryId: current.categoryId,
-        brandId: current.brandId,
-      },
-      include: {
-        brand: true,
-        model: true,
-      },
-      take: 4,
-    });
-
-    // Fill remaining from same category if less than 4
-
-    if (similarProducts.length < 4) {
-      const extraProducts = await prisma.websiteVariant.findMany({
+    if (current) {
+      const similarProducts = await prisma.websiteVariant.findMany({
         where: {
-          id: {
-            notIn: [
-              current.id,
-              ...similarProducts.map((item) => item.id),
-            ],
+          id: { not: current.id },
+          status: "ACTIVE",
+          vendorAdminId: null,
+          categoryId: current.categoryId,
+          brandId: current.brandId,
+        },
+        include: { brand: true, model: true },
+        take: 4,
+      });
+
+      if (similarProducts.length < 4) {
+        const extraProducts = await prisma.websiteVariant.findMany({
+          where: {
+            id: { notIn: [current.id, ...similarProducts.map((i) => i.id)] },
+            status: "ACTIVE",
+            vendorAdminId: null,
+            categoryId: current.categoryId,
           },
+          include: { brand: true, model: true },
+          take: 4 - similarProducts.length,
+        });
+        similarProducts.push(...extraProducts);
+      }
+
+      const relatedProducts = await prisma.websiteVariant.findMany({
+        where: {
+          id: { not: current.id },
           status: "ACTIVE",
           vendorAdminId: null,
           categoryId: current.categoryId,
         },
-        include: {
-          brand: true,
-          model: true,
-        },
-        take: 4 - similarProducts.length,
+        include: { brand: true, model: true },
+        orderBy: { createdAt: "desc" },
+        take: 8,
       });
 
-      similarProducts.push(...extraProducts);
+      return res.status(200).json({
+        success: true,
+        data: { ...current, source: "ADMIN", similarProducts, relatedProducts },
+      });
     }
 
-    // ===========================
-    // Related Products
-    // Same Category
-    // ===========================
-
-    const relatedProducts = await prisma.websiteVariant.findMany({
-      where: {
-        id: {
-          not: current.id,
+    // ---- 2) Fallback: approved VendorWebsiteVariant (merged with master) ----
+    const row = await prisma.vendorWebsiteVariant.findFirst({
+      where: { id, status: "ACTIVE", isCompleted: true },
+      include: {
+        vendor: { select: { id: true, name: true, email: true, number: true } },
+        masterWebsiteVariant: {
+          include: {
+            category: true,
+            brand: true,
+            model: true,
+            variant: true,
+            modelYear: true,
+          },
         },
+      },
+    });
+
+    if (!row) {
+      return res.status(404).json({ success: false, message: "Website Variant not found" });
+    }
+
+    const m: any = row.masterWebsiteVariant ?? {};
+    const ov = (row.overrides && typeof row.overrides === "object") ? row.overrides : {};
+
+    // merged record: master base, overrides on top, promoted columns win
+    const merged: any = { ...m, ...ov, id: row.id, requestId: row.id,
+      masterWebsiteVariantId: row.masterWebsiteVariantId,
+      source: "VENDOR_REQUEST", vendor: row.vendor };
+
+    for (const k of [
+      "productName","variantCode","exShowroomPrice","onRoadPrice","offerPrice",
+      "horsePower","fuelType","driveType","stockStatus","state","city",
+    ]) {
+      if ((row as any)[k] != null) merged[k] = (row as any)[k];
+    }
+    if (row.isUpcoming != null) merged.isUpcoming = row.isUpcoming;
+    merged.enquiryCount = row.enquiryCount ?? m.enquiryCount ?? 0;
+
+    // similar + related from OTHER active vendor requests in the same category
+    const similarProducts = await prisma.vendorWebsiteVariant.findMany({
+      where: {
+        id: { not: row.id },
         status: "ACTIVE",
-        vendorAdminId: null,
-        categoryId: current.categoryId,
+        isCompleted: true,
+        masterWebsiteVariant: {
+          categoryId: m.categoryId ?? undefined,
+          brandId: m.brandId ?? undefined,
+        },
       },
       include: {
-        brand: true,
-        model: true,
+        masterWebsiteVariant: { include: { brand: true, model: true } },
       },
-      orderBy: {
-        createdAt: "desc",
+      take: 4,
+    });
+
+    const relatedProducts = await prisma.vendorWebsiteVariant.findMany({
+      where: {
+        id: { not: row.id },
+        status: "ACTIVE",
+        isCompleted: true,
+        masterWebsiteVariant: { categoryId: m.categoryId ?? undefined },
       },
+      include: {
+        masterWebsiteVariant: { include: { brand: true, model: true } },
+      },
+      orderBy: { createdAt: "desc" },
       take: 8,
     });
+
+    const shapeSimilar = (list: any[]) =>
+      list.map((r) => {
+        const mm = r.masterWebsiteVariant ?? {};
+        const oo = (r.overrides && typeof r.overrides === "object") ? r.overrides : {};
+        return {
+          id: r.id,
+          productName: r.productName ?? oo.productName ?? mm.productName,
+          frontView: oo.frontView ?? mm.frontView ?? null,
+          exShowroomPrice: r.exShowroomPrice ?? oo.exShowroomPrice ?? mm.exShowroomPrice ?? null,
+          brand: mm.brand ?? null,
+          model: mm.model ?? null,
+          source: "VENDOR_REQUEST",
+        };
+      });
 
     return res.status(200).json({
       success: true,
       data: {
-        ...current,
-        similarProducts,
-        relatedProducts,
+        ...merged,
+        similarProducts: shapeSimilar(similarProducts),
+        relatedProducts: shapeSimilar(relatedProducts),
       },
     });
   } catch (error) {
     console.error(error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to fetch Website Variant",
     });
   }
 };
+
+
+
 export const updateWebsiteVariant = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
@@ -481,181 +698,386 @@ export const toggleWebsiteVariantStatus = async (
   }
 };
 
+// ---- SuperAdmin card select (same as before) ----
+const adminCardSelect = {
+  id: true,
+  productName: true,
+  frontView: true,
+  exShowroomPrice: true,
+  horsePower: true,
+  fuelType: true,
+  state: true,
+  city: true,
+  enquiryCount: true,
+  createdAt: true,
+  isUpcoming: true,
+  brand: { select: { brandName: true } },
+  model: { select: { modelName: true } },
+};
 
+// ---- Vendor request card select ----
+const vendorCardSelect = {
+  id: true,
+  productName: true,
+  exShowroomPrice: true,
+  horsePower: true,
+  fuelType: true,
+  state: true,
+  city: true,
+  isUpcoming: true,
+  enquiryCount: true,
+  createdAt: true,
+  isCompleted: true,
+  status: true,
+  overrides: true,
+  masterWebsiteVariantId: true,
+  masterWebsiteVariant: {
+    select: {
+      id: true,
+      productName: true,
+      frontView: true,
+      exShowroomPrice: true,
+      horsePower: true,
+      fuelType: true,
+      state: true,
+      city: true,
+      enquiryCount: true,
+      createdAt: true,
+      brand: { select: { brandName: true } },
+      model: { select: { modelName: true } },
+    },
+  },
+};
+
+// SuperAdmin row → card (unchanged shape from before)
+const toAdminCard = (r: any) => ({
+  id: r.id,
+  productName: r.productName,
+  frontView: r.frontView,
+  exShowroomPrice: r.exShowroomPrice,
+  horsePower: r.horsePower,
+  fuelType: r.fuelType,
+  createdAt: r.createdAt,
+  state: r.state,
+  city: r.city,
+  enquiryCount: r.enquiryCount ?? 0,
+  brand: r.brand ?? null,
+  model: r.model ?? null,
+  source: "ADMIN",
+});
+
+// Vendor request row → card (merge master + overrides + promoted)
+const toVendorCard = (r: any) => {
+  const m = r.masterWebsiteVariant ?? {};
+  const ov = r.overrides && typeof r.overrides === "object" ? r.overrides : {};
+  return {
+    id: r.id,
+    productName: r.productName ?? ov.productName ?? m.productName ?? null,
+    frontView: ov.frontView ?? m.frontView ?? null,
+    exShowroomPrice:
+      r.exShowroomPrice ?? ov.exShowroomPrice ?? m.exShowroomPrice ?? null,
+    horsePower: r.horsePower ?? ov.horsePower ?? m.horsePower ?? null,
+    fuelType: r.fuelType ?? ov.fuelType ?? m.fuelType ?? null,
+    createdAt: r.createdAt,
+    state: r.state ?? ov.state ?? m.state ?? null,
+    city: r.city ?? ov.city ?? m.city ?? null,
+    enquiryCount: r.enquiryCount ?? m.enquiryCount ?? 0,
+    brand: m.brand ?? null,
+    model: m.model ?? null,
+    source: "VENDOR_REQUEST",
+  };
+};
+
+// shared: fetch both sources and merge
+const fetchCards = async (opts: {
+  isUpcoming?: boolean;
+  sortByEnquiry?: boolean;
+}) => {
+  const upcoming = opts.isUpcoming ?? false;
+
+  const adminWhere: any = {
+    status: "ACTIVE",
+    vendorAdminId: null, // SuperAdmin's own global rows (unchanged behavior)
+    isUpcoming: upcoming,
+    AND: [
+      { frontView: { not: null } },
+      { frontView: { not: "" } },
+      { productName: { not: null } },
+      { productName: { not: "" } },
+    ],
+  };
+
+  const vendorWhere: any = {
+    status: "ACTIVE", // VendorAdmin toggled it on = approved
+    isCompleted: true,
+    isUpcoming: upcoming,
+    masterWebsiteVariant: {
+      AND: [
+        { frontView: { not: null } },
+        { frontView: { not: "" } },
+        { productName: { not: null } },
+        { productName: { not: "" } },
+      ],
+    },
+  };
+
+  const adminOrder = opts.sortByEnquiry
+    ? [{ enquiryCount: "desc" as const }, { createdAt: "desc" as const }]
+    : [{ createdAt: "desc" as const }];
+  const vendorOrder = opts.sortByEnquiry
+    ? [{ enquiryCount: "desc" as const }, { createdAt: "desc" as const }]
+    : [{ createdAt: "desc" as const }];
+
+  const [admins, vendors] = await Promise.all([
+    prisma.websiteVariant.findMany({
+      where: adminWhere,
+      select: adminCardSelect,
+      orderBy: adminOrder,
+      take: 8,
+    }),
+    prisma.vendorWebsiteVariant.findMany({
+      where: vendorWhere,
+      select: vendorCardSelect,
+      orderBy: vendorOrder,
+      take: 8,
+    }),
+  ]);
+
+  const cards: any[] = [
+    ...admins.map(toAdminCard),
+    ...vendors.map(toVendorCard),
+  ];
+
+  cards.sort((a, b) => {
+    if (opts.sortByEnquiry) {
+      const d = (b.enquiryCount ?? 0) - (a.enquiryCount ?? 0);
+      if (d !== 0) return d;
+    }
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+
+  return cards.slice(0, 8);
+};
 
 export const getLatestWebsiteVariants = async (req: Request, res: Response) => {
   try {
-    const variants = await prisma.websiteVariant.findMany({
-      where: {
-        status: "ACTIVE",
-          vendorAdminId: null,
-          isUpcoming: false,
-        AND: [
-          { frontView: { not: null } },
-          { frontView: { not: "" } },
-          { productName: { not: null } },
-          { productName: { not: "" } },
-        ],
-      },
-      select: {
-        id: true,
-        productName: true,
-        frontView: true,
-        exShowroomPrice: true,
-        horsePower: true,
-        fuelType: true,
-        createdAt: true,
-        state: true,
-        city: true,
-        brand: { select: { brandName: true } },
-        model: { select: { modelName: true } },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-      take: 8,
-    });
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      data: variants,
+      data: await fetchCards({ isUpcoming: false, sortByEnquiry: false }),
     });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch latest tractors",
-    });
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch latest tractors" });
   }
 };
-
-
 
 export const getPopularWebsiteVariants = async (
   req: Request,
   res: Response,
 ) => {
   try {
-    const variants = await prisma.websiteVariant.findMany({
-      where: {
-        status: "ACTIVE",
-          vendorAdminId: null,
-          isUpcoming: false,
-        AND: [
-          { frontView: { not: null } },
-          { frontView: { not: "" } },
-          { productName: { not: null } },
-          { productName: { not: "" } },
-        ],
-      },
-
-      select: {
-        id: true,
-        productName: true,
-        frontView: true,
-        exShowroomPrice: true,
-        horsePower: true,
-        fuelType: true,
-        createdAt: true,
-        state: true,
-        city: true,
-        enquiryCount: true,
-
-        brand: {
-          select: {
-            brandName: true,
-          },
-        },
-
-        model: {
-          select: {
-            modelName: true,
-          },
-        },
-      },
-
-      orderBy: [
-        {
-          enquiryCount: "desc",
-        },
-        {
-          createdAt: "desc",
-        },
-      ],
-
-      take: 8,
-    });
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      data: variants,
+      data: await fetchCards({ isUpcoming: false, sortByEnquiry: true }),
     });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch popular tractors",
-    });
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch popular tractors" });
   }
 };
+
 export const getUpcomingWebsiteVariants = async (
   req: Request,
   res: Response,
 ) => {
   try {
-    const variants = await prisma.websiteVariant.findMany({
-      where: {
-        status: "ACTIVE",
-          vendorAdminId: null,
-        isUpcoming: true,
-        AND: [
-          { frontView: { not: null } },
-          { frontView: { not: "" } },
-          { productName: { not: null } },
-          { productName: { not: "" } },
-        ],
-      },
-      select: {
-        id: true,
-        productName: true,
-        frontView: true,
-        exShowroomPrice: true,
-        horsePower: true,
-        fuelType: true,
-        state: true,
-        city: true,
-        brand: {
-          select: {
-            brandName: true,
-          },
-        },
-        model: {
-          select: {
-            modelName: true,
-          },
-        },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-      take: 8,
-    });
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      data: variants,
+      data: await fetchCards({ isUpcoming: true, sortByEnquiry: false }),
     });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch upcoming tractors",
-    });
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch upcoming tractors" });
   }
 };
+
+// export const getLatestWebsiteVariants = async (req: Request, res: Response) => {
+//   try {
+//     const variants = await prisma.websiteVariant.findMany({
+//       where: {
+//         status: "ACTIVE",
+//           vendorAdminId: null,
+//           isUpcoming: false,
+//         AND: [
+//           { frontView: { not: null } },
+//           { frontView: { not: "" } },
+//           { productName: { not: null } },
+//           { productName: { not: "" } },
+//         ],
+//       },
+//       select: {
+//         id: true,
+//         productName: true,
+//         frontView: true,
+//         exShowroomPrice: true,
+//         horsePower: true,
+//         fuelType: true,
+//         createdAt: true,
+//         state: true,
+//         city: true,
+//         brand: { select: { brandName: true } },
+//         model: { select: { modelName: true } },
+//       },
+//       orderBy: {
+//         createdAt: "desc",
+//       },
+//       take: 8,
+//     });
+
+//     return res.status(200).json({
+//       success: true,
+//       data: variants,
+//     });
+//   } catch (error) {
+//     console.error(error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch latest tractors",
+//     });
+//   }
+// };
+
+// export const getPopularWebsiteVariants = async (
+//   req: Request,
+//   res: Response,
+// ) => {
+//   try {
+//     const variants = await prisma.websiteVariant.findMany({
+//       where: {
+//         status: "ACTIVE",
+//           vendorAdminId: null,
+//           isUpcoming: false,
+//         AND: [
+//           { frontView: { not: null } },
+//           { frontView: { not: "" } },
+//           { productName: { not: null } },
+//           { productName: { not: "" } },
+//         ],
+//       },
+
+//       select: {
+//         id: true,
+//         productName: true,
+//         frontView: true,
+//         exShowroomPrice: true,
+//         horsePower: true,
+//         fuelType: true,
+//         createdAt: true,
+//         state: true,
+//         city: true,
+//         enquiryCount: true,
+
+//         brand: {
+//           select: {
+//             brandName: true,
+//           },
+//         },
+
+//         model: {
+//           select: {
+//             modelName: true,
+//           },
+//         },
+//       },
+
+//       orderBy: [
+//         {
+//           enquiryCount: "desc",
+//         },
+//         {
+//           createdAt: "desc",
+//         },
+//       ],
+
+//       take: 8,
+//     });
+
+//     return res.status(200).json({
+//       success: true,
+//       data: variants,
+//     });
+//   } catch (error) {
+//     console.error(error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch popular tractors",
+//     });
+//   }
+// };
+// export const getUpcomingWebsiteVariants = async (
+//   req: Request,
+//   res: Response,
+// ) => {
+//   try {
+//     const variants = await prisma.websiteVariant.findMany({
+//       where: {
+//         status: "ACTIVE",
+//           vendorAdminId: null,
+//         isUpcoming: true,
+//         AND: [
+//           { frontView: { not: null } },
+//           { frontView: { not: "" } },
+//           { productName: { not: null } },
+//           { productName: { not: "" } },
+//         ],
+//       },
+//       select: {
+//         id: true,
+//         productName: true,
+//         frontView: true,
+//         exShowroomPrice: true,
+//         horsePower: true,
+//         fuelType: true,
+//         state: true,
+//         city: true,
+//         brand: {
+//           select: {
+//             brandName: true,
+//           },
+//         },
+//         model: {
+//           select: {
+//             modelName: true,
+//           },
+//         },
+//       },
+//       orderBy: {
+//         createdAt: "desc",
+//       },
+//       take: 8,
+//     });
+
+//     return res.status(200).json({
+//       success: true,
+//       data: variants,
+//     });
+//   } catch (error) {
+//     console.error(error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch upcoming tractors",
+//     });
+//   }
+// };
 // ============================================================
 // FIELD TYPE SETS
 // ============================================================
