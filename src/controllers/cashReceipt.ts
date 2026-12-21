@@ -8,7 +8,17 @@ import { getPendingReceiptAmount } from "../utils/getPendingReceiptAmount.js";
 // ==========================
 // Get All Cash Payments
 // ==========================
+import fs from "fs";
+import path from "path";
 
+const getProofPath = (file?: Express.Multer.File) =>
+  file ? `/uploads/${file.filename}` : null;
+
+const removeProofFile = (filePath?: string | null) => {
+  if (!filePath) return;
+  const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+  fs.unlink(fullPath, () => {});
+};
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 export const getcashReceipt = async (
   req: Request,
@@ -110,6 +120,7 @@ export const createCashReceipt = async (
   req: Request,
   res: Response,
 ): Promise<void> => {
+    const paymentProof = getProofPath(req.file);
   try {
     const {
       companyId,
@@ -124,6 +135,7 @@ export const createCashReceipt = async (
     } = req.body;
 
     if (!financialYearId) {
+       removeProofFile(paymentProof);
       res.status(400).json({
         message: "Financial Year is required",
       });
@@ -132,6 +144,7 @@ export const createCashReceipt = async (
 
     // Tractor lead aur implement lead dono ek saath nahi ho sakte
     if (leadId && implementLeadId) {
+       removeProofFile(paymentProof);
       res.status(400).json({
         message: "Select either a lead or an implement lead, not both",
       });
@@ -144,6 +157,7 @@ export const createCashReceipt = async (
     const isEmployee =
       !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
     if (role === "BRANCH" && !user?.branchId) {
+       removeProofFile(paymentProof);
       res.status(400).json({
         success: false,
         message: "Branch ID missing from token — cannot create cash receipt",
@@ -163,6 +177,7 @@ export const createCashReceipt = async (
         Number(amount) <= 0 ||
         Number(amount) > pendingAmount
       ) {
+         removeProofFile(paymentProof);
         res.status(400).json({
           success: false,
           message:
@@ -193,6 +208,7 @@ export const createCashReceipt = async (
           implementLeadId: implementLeadId ? Number(implementLeadId) : null,
           amount: Number(amount),
           narration,
+                    paymentProof,
           createdById: isEmployee ? Number(user.id) : null,
           createdBy: name,
           createdType: role,
@@ -216,7 +232,7 @@ export const createCashReceipt = async (
     res.status(201).json(receipt);
   } catch (error) {
     console.log(error);
-
+       removeProofFile(paymentProof);
     res.status(500).json({
       message: "Unable to create cash receipt",
     });

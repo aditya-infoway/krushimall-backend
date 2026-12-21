@@ -8,14 +8,10 @@ import {
   deleteShowroomVariant,
 } from "../../controllers/showroomVariant.js";
 
-
 const router = express.Router();
 
+router.get("/", getShowroomVariants);
 
-router.get("/",  getShowroomVariants);
-
-router.get("/:id",  getShowroomVariantById);
-
-
+router.get("/:id", getShowroomVariantById);
 
 export default router;

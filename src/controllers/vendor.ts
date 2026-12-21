@@ -12,9 +12,10 @@ const generateOTP = (): string => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 const isSpareParts = (vendorType?: string | null): boolean => {
-  return (vendorType || "").toLowerCase().replace(/[-_\s]+/g, "") === "spareparts";
+  return (
+    (vendorType || "").toLowerCase().replace(/[-_\s]+/g, "") === "spareparts"
+  );
 };
-
 
 const runVendorLoginChecks = async (
   req: WebAuthedRequest,
@@ -53,7 +54,6 @@ const runVendorLoginChecks = async (
     return null;
   }
 
-
   if (!vendor.isVerified) {
     res.status(403).json({
       success: false,
@@ -73,7 +73,6 @@ const runVendorLoginChecks = async (
     return null;
   }
 
-
   const validPassword = await bcrypt.compare(password, vendor.vendorPassword);
 
   if (!validPassword) {
@@ -87,11 +86,9 @@ const runVendorLoginChecks = async (
   return vendor;
 };
 
-
-
 export const becomeVendor = async (req: WebAuthedRequest, res: Response) => {
   try {
-  const userId = req.user?.id;
+    const userId = req.user?.id;
     const {
       vendorType,
       vehicleType,
@@ -185,7 +182,7 @@ export const becomeVendor = async (req: WebAuthedRequest, res: Response) => {
           pincode,
           vendorPassword: hashedVendorPassword,
           isVerified: false,
-             status: "PENDING",
+          status: "PENDING",
           otp,
           otpExpiry,
         },
@@ -204,7 +201,8 @@ export const becomeVendor = async (req: WebAuthedRequest, res: Response) => {
 
     return res.json({
       success: true,
-      message: "Vendor account created! Please verify OTP sent to your email/phone.",
+      message:
+        "Vendor account created! Please verify OTP sent to your email/phone.",
       vendor: {
         id: vendor.id,
         vendorType: vendor.vendorType,
@@ -415,6 +413,13 @@ export const getVendorData = async (req: WebAuthedRequest, res: Response) => {
       });
     }
 
+    const brand = vendor.brandId
+      ? await prisma.brand.findUnique({
+          where: { id: vendor.brandId },
+          select: { id: true, brandName: true },
+        })
+      : null;
+
     return res.json({
       success: true,
       vendor: {
@@ -422,6 +427,9 @@ export const getVendorData = async (req: WebAuthedRequest, res: Response) => {
         avatar: vendor.avatar,
         vendorType: vendor.vendorType,
         vehicleType: vendor.vehicleType,
+        brandId: vendor.brandId,
+        brandName: brand?.brandName ?? null,
+        vendorAdminId: vendor.vendorAdminId,
         name: vendor.name,
         number: vendor.number,
         email: vendor.email,
@@ -431,7 +439,7 @@ export const getVendorData = async (req: WebAuthedRequest, res: Response) => {
         city: vendor.city,
         address: vendor.address,
         pincode: vendor.pincode,
-        status:vendor.status,
+        status: vendor.status,
         isVerified: vendor.isVerified,
         verifiedAt: vendor.verifiedAt,
         createdAt: vendor.createdAt,
@@ -757,10 +765,7 @@ export const getAllVendors = async (req: WebAuthedRequest, res: Response) => {
 // ANY vendor type (tractor, vehicle, equipment, spare parts, etc.) can log in here.
 // No vendorType restriction.
 
-export const vendorLogin = async (
-  req: WebAuthedRequest,
-  res: Response,
-) => {
+export const vendorLogin = async (req: WebAuthedRequest, res: Response) => {
   try {
     const vendor = await runVendorLoginChecks(req, res, {
       restrictToSpareParts: false,

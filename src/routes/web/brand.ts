@@ -7,14 +7,10 @@ import {
   deleteBrand,
 } from "../../controllers/brand.js";
 
-
 const router = Router();
 
+router.get("/", getBrands);
 
-router.get("/",  getBrands);
-
-router.get("/:id",  getBrandById);
-
-
+router.get("/:id", getBrandById);
 
 export default router;

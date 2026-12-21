@@ -88,11 +88,12 @@ export const createShowroomVariant = async (req: Request, res: Response) => {
       });
     }
 
-    // Check variant belongs to selected model
+    // 🔒 verify variant AND its model are Superadmin-owned
     const selectedVariant = await prisma.variant.findFirst({
       where: {
         id: selectedVariantId,
         modelId: selectedModelId,
+        vendorId: null,
       },
     });
 
@@ -103,11 +104,13 @@ export const createShowroomVariant = async (req: Request, res: Response) => {
       });
     }
 
-    // Check duplicate
+    // 🔒 duplicate check scoped to Superadmin (via relation)
     const existing = await prisma.showroomVariant.findFirst({
       where: {
         modelId: selectedModelId,
         variantId: selectedVariantId,
+        model: { vendorId: null },
+        variant: { vendorId: null },
       },
     });
 
@@ -177,19 +180,16 @@ export const createShowroomVariant = async (req: Request, res: Response) => {
 export const getShowroomVariants = async (req: Request, res: Response) => {
   try {
     const variants = await prisma.showroomVariant.findMany({
+      where: {
+        model: { vendorId: null }, // 🔒
+        variant: { vendorId: null }, // 🔒
+      },
       include: {
         model: true,
         variant: true,
-        accessories: {
-          include: {
-            accessory: true,
-          },
-        },
+        accessories: { include: { accessory: true } },
       },
-
-      orderBy: {
-        id: "desc",
-      },
+      orderBy: { id: "desc" },
     });
 
     const formatted = variants.map((item) => ({
@@ -219,19 +219,16 @@ export const getShowroomVariantById = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
-    const showroomVariant = await prisma.showroomVariant.findUnique({
+    const showroomVariant = await prisma.showroomVariant.findFirst({
       where: {
         id,
+        model: { vendorId: null }, // 🔒
+        variant: { vendorId: null }, // 🔒
       },
-
       include: {
         model: true,
         variant: true,
-        accessories: {
-          include: {
-            accessory: true,
-          },
-        },
+        accessories: { include: { accessory: true } },
       },
     });
 
@@ -242,13 +239,9 @@ export const getShowroomVariantById = async (req: Request, res: Response) => {
       });
     }
 
-    return res.status(200).json({
-      success: true,
-      data: showroomVariant,
-    });
+    return res.status(200).json({ success: true, data: showroomVariant });
   } catch (error) {
     console.error("GET SHOWROOM VARIANT ERROR:", error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to fetch showroom variant",
@@ -291,11 +284,28 @@ export const updateShowroomVariant = async (req: Request, res: Response) => {
       });
     }
 
-    // Check selected variant belongs to model
+    // 🔒 ensure record is Superadmin-owned before updating
+    const owned = await prisma.showroomVariant.findFirst({
+      where: {
+        id,
+        model: { vendorId: null },
+        variant: { vendorId: null },
+      },
+    });
+
+    if (!owned) {
+      return res.status(404).json({
+        success: false,
+        message: "Showroom variant not found",
+      });
+    }
+
+    // 🔒 Check selected variant belongs to model AND is Superadmin-owned
     const selectedVariant = await prisma.variant.findFirst({
       where: {
         id: selectedVariantId,
         modelId: selectedModelId,
+        vendorId: null,
       },
     });
 
@@ -306,7 +316,7 @@ export const updateShowroomVariant = async (req: Request, res: Response) => {
       });
     }
 
-    // Check duplicate except current record
+    // 🔒 Check duplicate except current record (scoped to Superadmin)
     const existing = await prisma.showroomVariant.findFirst({
       where: {
         id: {
@@ -314,6 +324,8 @@ export const updateShowroomVariant = async (req: Request, res: Response) => {
         },
         modelId: selectedModelId,
         variantId: selectedVariantId,
+        model: { vendorId: null },
+        variant: { vendorId: null },
       },
     });
 
@@ -395,11 +407,22 @@ export const deleteShowroomVariant = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
-    await prisma.showroomVariant.delete({
+    // 🔒 ensure record is Superadmin-owned
+    const owned = await prisma.showroomVariant.findFirst({
       where: {
         id,
+        model: { vendorId: null },
+        variant: { vendorId: null },
       },
     });
+    if (!owned) {
+      return res.status(404).json({
+        success: false,
+        message: "Showroom variant not found",
+      });
+    }
+
+    await prisma.showroomVariant.delete({ where: { id } });
 
     return res.status(200).json({
       success: true,
@@ -407,7 +430,6 @@ export const deleteShowroomVariant = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("DELETE SHOWROOM VARIANT ERROR:", error);
-
     return res.status(500).json({
       success: false,
       message: "Failed to delete showroom variant",

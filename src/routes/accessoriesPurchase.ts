@@ -11,6 +11,7 @@ import {
   updateAccessoriesPurchaseItemStatus,
   getAccessoriesInventory,
   getAccessoryPurchaseHistory,
+  getPendingAccessoriesPurchasesForCashPayment
 } from "../controllers/accessoriesPurchase.js";
 
 import { verifyToken } from "../middleware/middleware.js";
@@ -28,6 +29,7 @@ router.get(
 router.post("/", verifyToken, createAccessoriesPurchase);
 router.get("/accessories-inventory", verifyToken, getAccessoriesInventory);
 // Get all
+router.get("/pending", verifyToken, getPendingAccessoriesPurchasesForCashPayment);
 router.get("/", verifyToken, getAccessoriesPurchases);
 router.get("/history/:accessoryId", verifyToken, getAccessoryPurchaseHistory);
 // Verify

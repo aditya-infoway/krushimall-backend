@@ -10,6 +10,8 @@ export interface VendorAuthedRequest extends Request {
     vendorId: number;
     userId: number;
     email: string;
+    brandId: number | null; // 🔹 NEW
+    vendorAdminId: number | null; // 🔹 NEW
   };
 }
 
@@ -73,6 +75,8 @@ export const verifyVendorToken = async (
         email: true,
         status: true,
         isVerified: true,
+        brandId: true, // 🔹 NEW
+        vendorAdminId: true, // 🔹 NEW
       },
     });
 
@@ -117,6 +121,8 @@ export const verifyVendorToken = async (
       vendorId: vendor.id,
       userId: vendor.userId,
       email: vendor.email,
+      brandId: vendor.brandId, // 🔹 NEW
+      vendorAdminId: vendor.vendorAdminId,
     };
 
     // ==============================

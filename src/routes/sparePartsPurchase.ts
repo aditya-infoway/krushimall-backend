@@ -10,6 +10,7 @@ import {
   updateSparePartsPurchaseItemStatus,
   getSparePartsInventory,
   getSparePartPurchaseHistory,
+  getPendingSparePartsPurchasesForCashPayment
 } from "../controllers/sparePartsPurchase.js";
 import { verifyToken } from "../middleware/middleware.js";
 
@@ -19,6 +20,7 @@ router.post("/", verifyToken, createSparePartsPurchase);
 router.get("/", verifyToken, getSparePartsPurchases);
 router.get("/bill-no", getSparePartsPurchaseBillNo);
 router.get("/inventory", verifyToken, getSparePartsInventory);
+router.get("/pending", verifyToken, getPendingSparePartsPurchasesForCashPayment);
 router.get("/history/:sparePartId", verifyToken, getSparePartPurchaseHistory);
 router.get("/:id", verifyToken, getSparePartsPurchaseById);
 router.put("/:id", verifyToken, updateSparePartsPurchase);

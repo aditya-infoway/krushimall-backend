@@ -103,7 +103,7 @@ export const generateImplementQuotationPdf = async (
     .company-columns { display: flex; gap: 16px; margin-top: 2px; }
     .company-col { flex: 1; }
     .company-col-left { flex: 1.4; }
-    .title { text-align: center; font-size: 16pt; font-weight: bold; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #cc0000; margin: 10px 0 8px 0; letter-spacing: 1px; }
+    .title { text-align: center; font-size: 16pt; font-weight: bold; text-decoration:  3px; text-decoration-color: ; margin: 10px 0 8px 0; letter-spacing: 1px; }
     .main-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     .main-table td { border: 1px solid #000; padding: 4px 6px; font-size: 13px; }
     .blue-header { background: #003399; color: #fff; font-weight: bold; text-align: left; }
@@ -222,10 +222,14 @@ export const generateImplementQuotationPdf = async (
       <td>EX-showroom price</td>
       <td align="right">${formatCurrency(exShowroomTotal)}</td>
     </tr>
-    <tr>
-      <td>Insurance</td>
-      <td align="right">${formatCurrency(insuranceTotal)}</td>
-    </tr>
+       ${
+      insuranceTotal > 0
+        ? `<tr>
+             <td>Insurance</td>
+             <td align="right">${formatCurrency(insuranceTotal)}</td>
+           </tr>`
+        : ""
+    }
     ${
       rtoSelected
         ? `<tr>

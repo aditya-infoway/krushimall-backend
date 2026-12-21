@@ -1,12 +1,11 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
-
 export const createImplementCategory = async (req: Request, res: Response) => {
   try {
     const categoryName = req.body.categoryName || req.body.name;
-    
+
     const existingCategory = await prisma.implementCategory.findFirst({
-      where: { categoryName: categoryName },
+      where: { categoryName: categoryName, vendorId: null },
     });
 
     if (existingCategory) {
@@ -20,6 +19,7 @@ export const createImplementCategory = async (req: Request, res: Response) => {
       data: {
         categoryName: categoryName,
         status: req.body.status || "ACTIVE",
+        vendorId: null,
       },
     });
 
@@ -39,6 +39,7 @@ export const createImplementCategory = async (req: Request, res: Response) => {
 export const getImplementCategories = async (req: Request, res: Response) => {
   try {
     const categories = await prisma.implementCategory.findMany({
+      where: { vendorId: null },
       orderBy: { id: "desc" },
     });
 
@@ -57,8 +58,8 @@ export const getImplementCategories = async (req: Request, res: Response) => {
 
 export const getImplementCategoryById = async (req: Request, res: Response) => {
   try {
-    const category = await prisma.implementCategory.findUnique({
-      where: { id: Number(req.params.id) },
+    const category = await prisma.implementCategory.findFirst({
+      where: { id: Number(req.params.id), vendorId: null },
     });
 
     if (!category) {
@@ -80,18 +81,30 @@ export const getImplementCategoryById = async (req: Request, res: Response) => {
     });
   }
 };
-
 export const updateImplementCategory = async (req: Request, res: Response) => {
   try {
+    const id = Number(req.params.id);
+
+    const existing = await prisma.implementCategory.findFirst({
+      where: { id, vendorId: null },
+    });
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Implement Category not found",
+      });
+    }
+
     const categoryName = req.body.categoryName || req.body.name;
-    
+
     const updateData: any = {
       categoryName: categoryName,
       status: req.body.status,
     };
 
     const category = await prisma.implementCategory.update({
-      where: { id: Number(req.params.id) },
+      where: { id },
       data: updateData,
     });
 
@@ -110,9 +123,20 @@ export const updateImplementCategory = async (req: Request, res: Response) => {
 
 export const deleteImplementCategory = async (req: Request, res: Response) => {
   try {
-    await prisma.implementCategory.delete({
-      where: { id: Number(req.params.id) },
+    const id = Number(req.params.id);
+
+    const existing = await prisma.implementCategory.findFirst({
+      where: { id, vendorId: null },
     });
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Implement Category not found",
+      });
+    }
+
+    await prisma.implementCategory.delete({ where: { id } });
 
     return res.status(200).json({
       success: true,

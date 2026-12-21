@@ -10,7 +10,8 @@ import {
   getImplementPurchaseBillNo,
   updateImplementPurchaseItemStatus,
   getImplementPurchaseHistory,
-  getImplementInventory
+  getImplementInventory,
+  getPendingImplementPurchasesForCashPayment
 } from "../controllers/implementPurchase.js";
 import { verifyToken } from "../middleware/middleware.js";
 
@@ -19,6 +20,7 @@ const router = express.Router();
 router.post("/", verifyToken, createImplementPurchase);
 router.get("/", verifyToken, getImplementPurchases);
 router.get("/inventory", verifyToken, getImplementInventory);
+router.get("/pending", verifyToken, getPendingImplementPurchasesForCashPayment);
 router.get("/bill-no", verifyToken, getImplementPurchaseBillNo);
 router.get(
   "/history/:implementId",

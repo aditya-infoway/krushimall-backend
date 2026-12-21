@@ -9,7 +9,7 @@ import {
   exportBankPaymentExcel
 } from "../controllers/bankPayment.js";
 import { verifyToken } from "../middleware/middleware.js";
-
+import { upload } from "../middleware/upload.js";
 const router = Router();
 
 // Voucher
@@ -20,7 +20,7 @@ router.get("/", verifyToken, getBankPayments);
 
 router.get("/:id", verifyToken, getBankPaymentById);
 
-router.post("/", verifyToken, createBankPayment);
+router.post("/", verifyToken, upload.single("paymentProof"), createBankPayment);
 
 router.put("/:id", verifyToken, updateBankPayment);
 

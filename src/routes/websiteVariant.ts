@@ -11,11 +11,15 @@ import {
   getLatestWebsiteVariants,
   getPopularWebsiteVariants,
   getUpcomingWebsiteVariants,
-  getWebsiteVariantByIdAdmin
+  getWebsiteVariantByIdAdmin,
+  // 👇 Super Admin import functions
+  importWebsiteVariants,
+  getImportOptions,
 } from "../controllers/websiteVariant.js";
 
 import { upload } from "../middleware/upload.js";
 import { verifyToken } from "../middleware/middleware.js";
+
 const router = Router();
 
 const mediaUpload = upload.fields([
@@ -48,27 +52,28 @@ const mediaUpload = upload.fields([
   { name: "others", maxCount: 1 },
 ]);
 
+// ============================================================
+// IMPORT ROUTES — /:id se PEHLE rakhna zaroori hai
+// ============================================================
+router.get("/import-options", verifyToken, getImportOptions);
+router.post("/import", verifyToken, importWebsiteVariants);
+
+// ============================================================
+// EXISTING ROUTES
+// ============================================================
 // Create
 router.post("/", verifyToken, mediaUpload, createWebsiteVariant);
 
 router.get("/popular", getPopularWebsiteVariants);
-
 router.get("/latest", getLatestWebsiteVariants);
 router.get("/upcoming", getUpcomingWebsiteVariants);
 router.get("/admin/:id", verifyToken, getWebsiteVariantByIdAdmin);
-// Get All
-router.get(
-  "/",
 
-  getWebsiteVariants,
-);
+// Get All
+router.get("/", getWebsiteVariants);
 
 // Get By Id
-router.get(
-  "/:id",
-
-  getWebsiteVariantById,
-);
+router.get("/:id", getWebsiteVariantById);
 
 // Update Full Record
 router.put("/:id", verifyToken, mediaUpload, updateWebsiteVariant);
@@ -79,6 +84,7 @@ router.put("/:id/save-step", verifyToken, mediaUpload, saveStep);
 // Final Submit
 router.put("/:id/submit", verifyToken, submitWebsiteVariant);
 router.patch("/:id/toggle-status", verifyToken, toggleWebsiteVariantStatus);
+
 // Delete
 router.delete("/:id", verifyToken, deleteWebsiteVariant);
 

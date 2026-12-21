@@ -2,9 +2,21 @@ import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 import { generateContraVoucher } from "../utils/generateContraVoucher.js";
 import ExcelJS from "exceljs";
+import fs from "fs";
+import path from "path";
+
+const getProofPath = (file?: Express.Multer.File) =>
+  file ? `/uploads/${file.filename}` : null;
+
+const removeProofFile = (filePath?: string | null) => {
+  if (!filePath) return;
+  const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+  fs.unlink(fullPath, () => {});
+};
 /* ===========================================================
    Generate Contra Voucher
 =========================================================== */
+
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 export const getNextContraVoucher = async (req: Request, res: Response) => {
   try {
@@ -39,6 +51,7 @@ export const getNextContraVoucher = async (req: Request, res: Response) => {
 =========================================================== */
 
 export const createContra = async (req: Request, res: Response) => {
+    const paymentProof = getProofPath(req.file);
   try {
     const {
       date,
@@ -60,6 +73,7 @@ export const createContra = async (req: Request, res: Response) => {
       !oppAccountId ||
       !amount
     ) {
+         removeProofFile(paymentProof);
       return res.status(400).json({
         success: false,
         message: "Missing required fields.",
@@ -67,6 +81,7 @@ export const createContra = async (req: Request, res: Response) => {
     }
 
     if (Number(cashBankAccountId) === Number(oppAccountId)) {
+         removeProofFile(paymentProof);
       return res.status(400).json({
         success: false,
         message: "Both accounts cannot be same.",
@@ -79,6 +94,7 @@ export const createContra = async (req: Request, res: Response) => {
     const isEmployee =
       !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
     if (role === "BRANCH" && !user?.branchId) {
+         removeProofFile(paymentProof);
       return res.status(400).json({
         success: false,
         message: "Branch ID missing from token — cannot create contra",
@@ -99,6 +115,7 @@ export const createContra = async (req: Request, res: Response) => {
     });
 
     if (!cashBank || !opposite) {
+         removeProofFile(paymentProof);
       return res.status(404).json({
         success: false,
         message: "Account not found.",
@@ -119,6 +136,7 @@ export const createContra = async (req: Request, res: Response) => {
           oppAccountId: Number(oppAccountId),
           amount: amountValue,
           narration,
+              paymentProof,
           createdById: isEmployee ? Number(user.id) : null,
           createdBy: name,
           createdType: role,
@@ -158,7 +176,7 @@ export const createContra = async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.log(error);
-
+    removeProofFile(paymentProof);
     return res.status(500).json({
       success: false,
       message: error.message || "Unable to create contra.",

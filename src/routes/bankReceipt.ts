@@ -11,7 +11,7 @@ import {
 } from "../controllers/bankReceipt.js";
 import { getPendingImplementLeads } from "../controllers/cashReceipt.js";
 import { verifyToken } from "../middleware/middleware.js";
-
+import { upload } from "../middleware/upload.js";
 const router = Router();
 
 // Generate Voucher No.
@@ -30,7 +30,7 @@ router.get("/export/excel", verifyToken, exportBankReceiptExcel);
 router.get("/:id", verifyToken, getBankReceiptById);
 
 // Create / Update / Delete
-router.post("/", verifyToken, createBankReceipt);
+router.post("/", verifyToken, upload.single("paymentProof"), createBankReceipt);
 router.put("/:id", verifyToken, updateBankReceipt);
 router.delete("/:id", verifyToken, deleteBankReceipt);
 

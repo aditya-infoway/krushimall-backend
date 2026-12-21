@@ -8,6 +8,7 @@ import {
   login,
   forgotPassword,
   resetPassword,
+  getVendorBrands,
   getCurrentUser,
   updateProfile,
 } from "../controllers/webauth.js";
@@ -21,6 +22,7 @@ router.post("/resend-otp", resendOTP);
 router.post("/login", login);
 router.post("/forgot-password", forgotPassword);
 router.post("/reset-password", resetPassword);
+router.get("/vendor-brands", getVendorBrands);
 router.get("/me", verifyWebToken, getCurrentUser);
 router.put("/profile", verifyWebToken, upload.single("avatar"), updateProfile);
 

@@ -11,6 +11,35 @@ const generateOTP = (): string => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
+// ==================== GET VENDOR BRANDS (for registration form) ====================
+// Public endpoint — returns all brands created by any VendorAdmin (vendorId != null)
+export const getVendorBrands = async (_req: Request, res: Response) => {
+  try {
+    const brands = await prisma.brand.findMany({
+      where: {
+        vendorId: { not: null }, // ✅ correct field name
+        status: "ACTIVE",
+      },
+      select: {
+        id: true,
+        brandName: true,
+        image: true,
+        vendorId: true,
+        categoryId: true,
+      },
+      orderBy: { brandName: "asc" },
+    });
+
+    return res.json({ success: true, data: brands });
+  } catch (error) {
+    console.error("Get vendor brands error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch vendor brands",
+    });
+  }
+};
+
 // ==================== REGISTER (UNIFIED: USER + VENDOR) ====================
 
 // Register new user OR vendor in a single step.
@@ -23,6 +52,7 @@ export const register = async (req: Request, res: Response) => {
       registerType, // "user" | "vendor"
       vendorType, // "Vehicle" | "Spare Parts" | "Service"
       vehicleType, // "New" | "Used"
+      brandId,
       name,
       email,
       phone,
@@ -67,6 +97,12 @@ export const register = async (req: Request, res: Response) => {
           message: "Vehicle type is required",
         });
       }
+      if (vendorType === "Vehicle" && !brandId) {
+        return res.status(400).json({
+          success: false,
+          message: "Brand is required for Vehicle vendor",
+        });
+      }
     }
 
     // Check if user already exists
@@ -89,6 +125,27 @@ export const register = async (req: Request, res: Response) => {
 
     // Hash password (reused for vendorPassword too, if vendor)
     const hashedPassword = await bcrypt.hash(password, 10);
+
+    // 🔹 NEW — resolve brand → vendorAdminId
+    let resolvedBrandId: number | null = null;
+    let resolvedVendorAdminId: number | null = null;
+
+    if (type === "vendor" && vendorType === "Vehicle" && brandId) {
+      const brand = await prisma.brand.findFirst({
+        where: { id: Number(brandId), vendorId: { not: null } },
+        select: { id: true, vendorId: true },
+      });
+
+      if (!brand) {
+        return res.status(400).json({
+          success: false,
+          message: "Selected brand is invalid",
+        });
+      }
+
+      resolvedBrandId = brand.id;
+      resolvedVendorAdminId = brand.vendorId;
+    }
 
     const user = await prisma.$transaction(async (tx) => {
       const newUser = await tx.webUser.create({
@@ -135,6 +192,12 @@ export const register = async (req: Request, res: Response) => {
             vendorPassword: hashedPassword,
             status: "PENDING",
             isVerified: false,
+
+            brandId: resolvedBrandId,
+            vendorAdminId: resolvedVendorAdminId,
+
+            otp,
+            otpExpiry,
           },
         });
       }
@@ -173,7 +236,6 @@ export const register = async (req: Request, res: Response) => {
 export const verifyOTP = async (req: Request, res: Response) => {
   try {
     const { email, otp } = req.body;
-  
 
     if (!email || !otp) {
       return res.status(400).json({
@@ -188,7 +250,6 @@ export const verifyOTP = async (req: Request, res: Response) => {
         vendor: true,
       },
     });
-   
 
     if (!user) {
       return res.status(404).json({
@@ -240,6 +301,8 @@ export const verifyOTP = async (req: Request, res: Response) => {
         data: {
           isVerified: true,
           verifiedAt: new Date(),
+          otp: null, 
+          otpExpiry: null,
         },
       });
     }

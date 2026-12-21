@@ -847,11 +847,7 @@ export const updateAccessoriesPurchaseItemStatus = async (
     const { status } = req.body;
 
     const user = (req as any).user;
-    const {
-      role,
-      name,
-      createdById: inwardById,
-    } = getCreatorInfo(user);
+    const { role, name, createdById: inwardById } = getCreatorInfo(user);
 
     const updateData: any = {
       status,
@@ -984,6 +980,47 @@ export const getAccessoriesInventory = async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch accessories inventory",
+    });
+  }
+};
+export const getPendingAccessoriesPurchasesForCashPayment = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const purchases = await prisma.accessoriesPurchase.findMany({
+      where: {
+        terms: { equals: "Credit", mode: "insensitive" },
+      },
+      include: {
+        account: true,
+        cashPayments: true,
+        bankPayments: true,
+      },
+      orderBy: { id: "desc" },
+    });
+
+    const data = purchases
+      .map((purchase) => {
+        const paidAmount =
+          purchase.cashPayments.reduce((s, i) => s + Number(i.amount || 0), 0) +
+          purchase.bankPayments.reduce((s, i) => s + Number(i.amount || 0), 0);
+
+        const pendingAmount = Math.max(
+          Number(purchase.grandTotal || 0) - paidAmount,
+          0,
+        );
+
+        return { ...purchase, paidAmount, pendingAmount };
+      })
+      .filter((p) => p.pendingAmount > 0);
+
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch pending accessories purchases",
     });
   }
 };
