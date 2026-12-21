@@ -30,7 +30,11 @@ export const createImplementColour = async (req: Request, res: Response) => {
     }
 
     const existing = await prisma.implementColour.findFirst({
-      where: { variantId: Number(variantId), colourName },
+      where: {
+        variantId: Number(variantId),
+        colourName,
+        vendorId: null,
+      },
     });
 
     if (existing) {
@@ -49,6 +53,7 @@ export const createImplementColour = async (req: Request, res: Response) => {
         modelId: Number(modelId),
         variantId: Number(variantId),
         status: status || "ACTIVE",
+        vendorId: null,
       },
       include: { category: true, brand: true, model: true, variant: true },
     });
@@ -66,6 +71,7 @@ export const createImplementColour = async (req: Request, res: Response) => {
 export const getImplementColours = async (req: Request, res: Response) => {
   try {
     const colours = await prisma.implementColour.findMany({
+      where: { vendorId: null },
       orderBy: { id: "desc" },
       include: {
         category: { select: { id: true, categoryName: true } },
@@ -87,8 +93,8 @@ export const getImplementColours = async (req: Request, res: Response) => {
 export const getImplementColourById = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const colour = await prisma.implementColour.findUnique({
-      where: { id },
+    const colour = await prisma.implementColour.findFirst({
+      where: { id, vendorId: null },
       include: { category: true, brand: true, model: true, variant: true },
     });
 
@@ -111,6 +117,17 @@ export const getImplementColourById = async (req: Request, res: Response) => {
 export const updateImplementColour = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
+
+    const existing = await prisma.implementColour.findFirst({
+      where: { id, vendorId: null },
+    });
+
+    if (!existing) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Colour not found" });
+    }
+
     const {
       colourName,
       colourCode,
@@ -148,6 +165,17 @@ export const updateImplementColour = async (req: Request, res: Response) => {
 export const deleteImplementColour = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
+
+    const existing = await prisma.implementColour.findFirst({
+      where: { id, vendorId: null },
+    });
+
+    if (!existing) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Colour not found" });
+    }
+
     await prisma.implementColour.delete({ where: { id } });
     return res
       .status(200)

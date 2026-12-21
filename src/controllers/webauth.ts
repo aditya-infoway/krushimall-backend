@@ -17,7 +17,7 @@ export const getVendorBrands = async (_req: Request, res: Response) => {
   try {
     const brands = await prisma.brand.findMany({
       where: {
-        vendorId: { not: null },
+        vendorId: { not: null }, // ✅ correct field name
         status: "ACTIVE",
       },
       select: {
@@ -193,8 +193,11 @@ export const register = async (req: Request, res: Response) => {
             status: "PENDING",
             isVerified: false,
 
-              brandId: resolvedBrandId,
-        vendorAdminId: resolvedVendorAdminId,
+            brandId: resolvedBrandId,
+            vendorAdminId: resolvedVendorAdminId,
+
+            otp,
+            otpExpiry,
           },
         });
       }
@@ -298,6 +301,8 @@ export const verifyOTP = async (req: Request, res: Response) => {
         data: {
           isVerified: true,
           verifiedAt: new Date(),
+          otp: null, 
+          otpExpiry: null,
         },
       });
     }

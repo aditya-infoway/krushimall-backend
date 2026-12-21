@@ -30,7 +30,10 @@ export const createImplement = async (req: Request, res: Response) => {
     }
 
     const existing = await prisma.implement.findFirst({
-      where: { OR: [{ itemCode }, { itemName }] },
+      where: {
+        OR: [{ itemCode }, { itemName }],
+        vendorId: null,
+      },
     });
 
     if (existing) {
@@ -58,6 +61,7 @@ export const createImplement = async (req: Request, res: Response) => {
         salesPrice: salesPrice ? Number(salesPrice) : 0,
         mrp: mrp ? Number(mrp) : 0,
         status: status || "ACTIVE",
+        vendorId: null,
       },
       include: { category: true, brand: true, model: true, variant: true, colour: true },
     });
@@ -73,6 +77,7 @@ export const createImplement = async (req: Request, res: Response) => {
 export const getImplements = async (req: Request, res: Response) => {
   try {
     const implementsList = await prisma.implement.findMany({
+      where: { vendorId: null },
       orderBy: { id: "desc" },
       include: {
         category: { select: { id: true, categoryName: true } },
@@ -93,8 +98,8 @@ export const getImplements = async (req: Request, res: Response) => {
 export const getImplementById = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const implement = await prisma.implement.findUnique({
-      where: { id },
+    const implement = await prisma.implement.findFirst({
+      where: { id, vendorId: null },
       include: { category: true, brand: true, model: true, variant: true, colour: true },
     });
 
@@ -113,6 +118,14 @@ export const getImplementById = async (req: Request, res: Response) => {
 export const updateImplement = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
+
+    const existingOwn = await prisma.implement.findFirst({
+      where: { id, vendorId: null },
+    });
+    if (!existingOwn) {
+      return res.status(404).json({ success: false, message: "Implement not found" });
+    }
+
     const {
       operationType,
       categoryId,
@@ -135,6 +148,7 @@ export const updateImplement = async (req: Request, res: Response) => {
       where: {
         id: { not: id },
         OR: [{ itemCode }, { itemName }],
+        vendorId: null,
       },
     });
 
@@ -179,6 +193,14 @@ export const updateImplement = async (req: Request, res: Response) => {
 export const deleteImplement = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
+
+    const existing = await prisma.implement.findFirst({
+      where: { id, vendorId: null },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Implement not found" });
+    }
+
     await prisma.implement.delete({ where: { id } });
     return res.status(200).json({ success: true, message: "Implement deleted successfully" });
   } catch (error) {

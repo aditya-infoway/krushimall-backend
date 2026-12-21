@@ -243,6 +243,7 @@ export const createEquipmentVariant = async (req: Request, res: Response) => {
         createdById: admin.adminId,
         createdBy: admin.adminName,
         createdType: "ADMIN",
+        vendorAdminId: null,
       },
     });
 
@@ -262,7 +263,7 @@ export const createEquipmentVariant = async (req: Request, res: Response) => {
 export const getEquipmentVariants = async (req: Request, res: Response) => {
   try {
     const { status, search } = req.query;
-    const where: any = {};
+    const where: any = { vendorAdminId: null };
 
     if (status && status !== "All") where.status = String(status);
 
@@ -348,7 +349,9 @@ export const getEquipmentVariantById = async (req: Request, res: Response) => {
         .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const variant = await prisma.equipmentVariant.findUnique({ where: { id } });
+    const variant = await prisma.equipmentVariant.findFirst({
+      where: { id, vendorAdminId: null },
+    });
     if (!variant) {
       return res
         .status(404)
@@ -415,8 +418,8 @@ export const updateEquipmentVariant = async (req: Request, res: Response) => {
         .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({
-      where: { id },
+    const existing = await prisma.equipmentVariant.findFirst({
+      where: { id, vendorAdminId: null },
     });
     if (!existing) {
       return res
@@ -460,8 +463,8 @@ export const saveStep = async (req: Request, res: Response) => {
         .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({
-      where: { id },
+    const existing = await prisma.equipmentVariant.findFirst({
+      where: { id, vendorAdminId: null },
     });
     if (!existing) {
       return res
@@ -505,8 +508,8 @@ export const submitEquipmentVariant = async (req: Request, res: Response) => {
         .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({
-      where: { id },
+    const existing = await prisma.equipmentVariant.findFirst({
+      where: { id, vendorAdminId: null },
     });
     if (!existing) {
       return res
@@ -550,8 +553,8 @@ export const deleteEquipmentVariant = async (req: Request, res: Response) => {
         .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({
-      where: { id },
+    const existing = await prisma.equipmentVariant.findFirst({
+      where: { id, vendorAdminId: null },
     });
     if (!existing) {
       return res
@@ -592,7 +595,9 @@ export const bulkDeleteEquipmentVariants = async (
         .json({ success: false, message: "No IDs provided" });
     }
 
-    await prisma.equipmentVariant.deleteMany({ where: { id: { in: ids } } });
+    await prisma.equipmentVariant.deleteMany({
+      where: { id: { in: ids }, vendorAdminId: null },
+    });
 
     return res.status(200).json({
       success: true,
@@ -622,8 +627,8 @@ export const toggleEquipmentVariantStatus = async (
         .json({ success: false, message: "Invalid equipment ID" });
     }
 
-    const existing = await prisma.equipmentVariant.findUnique({
-      where: { id },
+    const existing = await prisma.equipmentVariant.findFirst({
+      where: { id, vendorAdminId: null },
     });
     if (!existing) {
       return res
@@ -1016,19 +1021,27 @@ export const importEquipmentVariants = async (req: Request, res: Response) => {
 
         // Master lookup (parent ke andar)
         const category = await prisma.implementCategory.findFirst({
-          where: { categoryName: eq(catName) },
+          where: { categoryName: eq(catName), vendorId: null },
         });
         if (!category)
           throw new Error(`Category "${catName}" master me nahi mila`);
 
         const brand = await prisma.implementBrand.findFirst({
-          where: { brandName: eq(brandName), categoryId: category.id },
+          where: {
+            brandName: eq(brandName),
+            categoryId: category.id,
+            vendorId: null,
+          },
         });
         if (!brand)
           throw new Error(`Brand "${brandName}" is category me nahi mila`);
 
         const model = await prisma.implementModel.findFirst({
-          where: { modelName: eq(modelName), brandId: brand.id },
+          where: {
+            modelName: eq(modelName),
+            brandId: brand.id,
+            vendorId: null,
+          },
         });
         if (!model)
           throw new Error(`Model "${modelName}" is brand me nahi mila`);
@@ -1037,7 +1050,11 @@ export const importEquipmentVariants = async (req: Request, res: Response) => {
         let variantMaster: { id: number; variantName: string } | null = null;
         if (variantName) {
           variantMaster = await prisma.implementVariantMaster.findFirst({
-            where: { variantName: eq(variantName), modelId: model.id },
+            where: {
+              variantName: eq(variantName),
+              modelId: model.id,
+              vendorId: null,
+            },
           });
           if (!variantMaster)
             throw new Error(`Variant "${variantName}" is model me nahi mila`);
@@ -1076,6 +1093,7 @@ export const importEquipmentVariants = async (req: Request, res: Response) => {
             createdById: admin.adminId,
             createdBy: admin.adminName,
             createdType: "ADMIN",
+            vendorAdminId: null,
           },
         });
 
@@ -1105,15 +1123,19 @@ export const getImportMasterData = async (_req: Request, res: Response) => {
   try {
     const [cats, brands, models, variants] = await Promise.all([
       prisma.implementCategory.findMany({
+        where: { vendorId: null },
         select: { id: true, categoryName: true },
       }),
       prisma.implementBrand.findMany({
+        where: { vendorId: null },
         select: { id: true, brandName: true, categoryId: true },
       }),
       prisma.implementModel.findMany({
+        where: { vendorId: null },
         select: { id: true, modelName: true, brandId: true },
       }),
       prisma.implementVariantMaster.findMany({
+        where: { vendorId: null },
         select: { id: true, variantName: true, modelId: true },
       }),
     ]);

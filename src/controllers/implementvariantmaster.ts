@@ -15,21 +15,21 @@ const serverError = (res: Response, error: unknown) => {
   });
 };
 
-// Brand us category ka ho aur Model us brand ka ho - ye check karta hai
+// Brand us category ka ho aur Model us brand ka ho (Super Admin rows)
 const validateHierarchy = async (
   categoryId: number,
   brandId: number,
   modelId: number,
 ): Promise<string | null> => {
-  const brand = await prisma.implementBrand.findUnique({
-    where: { id: brandId },
+  const brand = await prisma.implementBrand.findFirst({
+    where: { id: brandId, vendorId: null },
   });
   if (!brand || brand.categoryId !== categoryId) {
     return "Selected brand does not belong to the selected category";
   }
 
-  const model = await prisma.implementModel.findUnique({
-    where: { id: modelId },
+  const model = await prisma.implementModel.findFirst({
+    where: { id: modelId, vendorId: null },
   });
   if (!model || model.brandId !== brandId) {
     return "Selected model does not belong to the selected brand";
@@ -57,7 +57,10 @@ export const createImplementVariantMaster = async (
     const code = String(variantCode).trim();
 
     const existing = await prisma.implementVariantMaster.findFirst({
-      where: { variantCode: { equals: code, mode: "insensitive" } },
+      where: {
+        variantCode: { equals: code, mode: "insensitive" },
+        vendorId: null,
+      },
     });
 
     if (existing) {
@@ -87,6 +90,7 @@ export const createImplementVariantMaster = async (
         variantName,
         image,
         status: status || "ACTIVE",
+        vendorId: null,
       },
       include,
     });
@@ -107,8 +111,8 @@ export const updateImplementVariantMaster = async (
     const { categoryId, brandId, modelId, variantCode, variantName, status } =
       req.body;
 
-    const existing = await prisma.implementVariantMaster.findUnique({
-      where: { id },
+    const existing = await prisma.implementVariantMaster.findFirst({
+      where: { id, vendorId: null },
     });
 
     if (!existing) {
@@ -131,6 +135,7 @@ export const updateImplementVariantMaster = async (
     const existingCode = await prisma.implementVariantMaster.findFirst({
       where: {
         variantCode: { equals: code, mode: "insensitive" },
+        vendorId: null,
         NOT: { id },
       },
     });
@@ -179,6 +184,7 @@ export const getImplementVariantMasters = async (
 ) => {
   try {
     const variants = await prisma.implementVariantMaster.findMany({
+      where: { vendorId: null },
       include,
       orderBy: { id: "desc" },
     });
@@ -194,8 +200,8 @@ export const getImplementVariantMasterById = async (
   res: Response,
 ) => {
   try {
-    const variant = await prisma.implementVariantMaster.findUnique({
-      where: { id: Number(req.params.id) },
+    const variant = await prisma.implementVariantMaster.findFirst({
+      where: { id: Number(req.params.id), vendorId: null },
       include,
     });
 
@@ -217,9 +223,20 @@ export const deleteImplementVariantMaster = async (
   res: Response,
 ) => {
   try {
-    await prisma.implementVariantMaster.delete({
-      where: { id: Number(req.params.id) },
+    const id = Number(req.params.id);
+
+    const existing = await prisma.implementVariantMaster.findFirst({
+      where: { id, vendorId: null },
     });
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Variant not found",
+      });
+    }
+
+    await prisma.implementVariantMaster.delete({ where: { id } });
 
     return res.status(200).json({
       success: true,

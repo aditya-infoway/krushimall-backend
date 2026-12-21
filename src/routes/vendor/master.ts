@@ -69,4 +69,43 @@ router.get("/variants", async (req: any, res) => {
   return res.json({ success: true, data });
 });
 
+// Vendor admin data only (vendorId not null). If this web vendor is linked
+// to a specific admin, narrow to that admin; otherwise show all admin data.
+const implementScope = (req: any) => {
+  const id = getVendorAdminId(req);
+  return id ? id : { not: null };
+};
+
+router.get("/implement-categories", async (req: any, res) => {
+  const data = await prisma.implementCategory.findMany({
+    where: { vendorId: implementScope(req), status: "ACTIVE" },
+    orderBy: { categoryName: "asc" },
+  });
+  return res.json({ success: true, data });
+});
+
+router.get("/implement-brands", async (req: any, res) => {
+  const data = await prisma.implementBrand.findMany({
+    where: { vendorId: implementScope(req), status: "ACTIVE" },
+    orderBy: { brandName: "asc" },
+  });
+  return res.json({ success: true, data });
+});
+
+router.get("/implement-models", async (req: any, res) => {
+  const data = await prisma.implementModel.findMany({
+    where: { vendorId: implementScope(req), status: "ACTIVE" },
+    orderBy: { modelName: "asc" },
+  });
+  return res.json({ success: true, data });
+});
+
+router.get("/implement-variants", async (req: any, res) => {
+  const data = await prisma.implementVariantMaster.findMany({
+    where: { vendorId: implementScope(req), status: "ACTIVE" },
+    orderBy: { variantName: "asc" },
+  });
+  return res.json({ success: true, data });
+});
+
 export default router;
