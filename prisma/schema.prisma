@@ -62,9 +62,10 @@ model Company {
   vehicleStockTransfers VehicleStockTransfer[]
   accessoriesPurchases  AccessoriesPurchase[]
   sparePartsPurchases SparePartsPurchase[]
-   implementPurchases ImplementPurchase[]
-   implementLeads ImplementLead[]
+  implementPurchases ImplementPurchase[]
+  implementLeads ImplementLead[]
   orders                Order[]
+  batteryPurchases BatteryPurchase[]
 }
 
 model FinancialYear {
@@ -90,7 +91,7 @@ model FinancialYear {
   implementPurchases ImplementPurchase[]
   implementLeads ImplementLead[]
   orders                Order[]
-
+  batteryPurchases BatteryPurchase[]
   @@unique([companyId, financialYear])
 }
 
@@ -550,6 +551,9 @@ model Account {
   implementLeadCustomers ImplementLead[] @relation("ImplementLeadCustomer")
   implementLeadAccounts  ImplementLead[] @relation("ImplementLeadAccount")
   vehicleStockTransfers VehicleStockTransfer[]
+  batteryPurchases     BatteryPurchase[] @relation("BatteryPurchaseAccount")
+  batteryPurchaseCash  BatteryPurchase[] @relation("BatteryPurchaseCash")
+  batteryPurchaseBank  BatteryPurchase[] @relation("BatteryPurchaseBank")
 
   createdType String?
   createdBy   String?
@@ -683,6 +687,8 @@ model Employee {
   sparePartsPurchases      SparePartsPurchase[]  
   implementPurchases     ImplementPurchase[]
   implementPurchaseItems ImplementPurchaseItem[] @relation("ImplementPurchaseItemEmployee")
+
+  batteryPurchases BatteryPurchase[]
 }
 
 model Tractor {
@@ -1360,6 +1366,9 @@ model CashPayment {
   sparePartsPurchaseId Int?
   sparePartsPurchase   SparePartsPurchase? @relation(fields: [sparePartsPurchaseId], references: [id])
 
+  batteryPurchaseId Int?
+  batteryPurchase   BatteryPurchase? @relation(fields: [batteryPurchaseId], references: [id])
+
   implementPurchaseId Int?
   implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
   leadId Int?
@@ -1410,6 +1419,9 @@ model BankPayment {
 
   sparePartsPurchaseId Int?
   sparePartsPurchase   SparePartsPurchase? @relation(fields: [sparePartsPurchaseId], references: [id])
+
+  batteryPurchaseId Int?
+  batteryPurchase   BatteryPurchase? @relation(fields: [batteryPurchaseId], references: [id])
 
   implementPurchaseId Int?
   implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
@@ -3601,4 +3613,176 @@ model VendorWebsiteVariant {
   @@index([masterWebsiteVariantId])
   @@index([status])
   @@index([isUpcoming])
+}
+
+
+
+model BatteryBrand {
+  id        Int      @id @default(autoincrement())
+  brandName String   @unique
+  status    String   @default("ACTIVE")
+  image        String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  batteryItems BatteryItem[] 
+
+  @@index([status])
+}
+
+
+model BatteryItem {
+  id                Int      @id @default(autoincrement())
+  batteryName       String
+  itemCode          String   @unique
+  shortName         String?
+
+  // Basic Info
+  brandId           Int
+  batteryBrand      BatteryBrand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  batteryModel      String?
+  applicationType   String
+
+  // Technical Specs
+  batteryType       String
+  technology        String
+  voltage           String
+  capacityAh        Float?
+  cca               Int?
+  terminalPosition  String?
+
+  // Tax & Pricing
+  hsnCode           String?
+  unit              String
+  taxSlab           Float    @default(0)
+  purchasePrice     Float    @default(0)
+  salesPrice        Float    @default(0)
+  mrp               Float    @default(0)
+
+  // Inventory & Warranty
+  openingStock      Int      @default(0)
+  minimumStock      Int      @default(0)
+  barCode           String?
+  warrantyMonths    Int?
+  proRataMonths     Int?
+  vehicleVariant    String?
+
+  status            String   @default("ACTIVE")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([itemCode])
+  @@index([brandId])
+  @@index([status])
+}
+
+
+model BatteryPurchase {
+  id               Int      @id @default(autoincrement())
+  companyId        Int?
+  financialYearId  Int?
+  createdById      Int?
+  createdBy        String?
+  createdType      String?
+
+  employee         Employee?      @relation(fields: [createdById], references: [id])
+  company          Company?       @relation(fields: [companyId], references: [id])
+  financialYear    FinancialYear? @relation(fields: [financialYearId], references: [id])
+
+  billNo           String   @unique
+  accountId        Int?
+  account          Account? @relation("BatteryPurchaseAccount", fields: [accountId], references: [id])
+
+  cashAccountId    Int?
+  cashAccount      Account? @relation("BatteryPurchaseCash", fields: [cashAccountId], references: [id])
+
+  bankAccountId    Int?
+  bankAccount      Account? @relation("BatteryPurchaseBank", fields: [bankAccountId], references: [id])
+
+  purchaseDate     DateTime?
+  purchaseBillNo   String?
+  purchaseLocation String?
+  dueDate          DateTime?
+  terms            String?
+  narration        String?
+
+  freightCharge    Float @default(0)
+  insurance        Float @default(0)
+  otherCharge      Float @default(0)
+  roundAmount      Float @default(0)
+
+  totalQty         Int   @default(0)
+  totalAmount      Float @default(0)
+  grandTotal       Float @default(0)
+  cgst             Float @default(0)
+  sgst             Float @default(0)
+  igst             Float @default(0)
+
+  paymentMode      String?
+  chequeNo         String?
+  chequeDate       DateTime?
+  clearDate        DateTime?
+  bankNarration    String?
+
+  transporterName  String?
+  mobileNumber     String?
+  vehicleNumber    String?
+  driverName       String?
+
+  status           String   @default("NOT_VERIFY")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  items            BatteryPurchaseItem[]
+
+  cashPayments CashPayment[]
+  bankPayments BankPayment[]
+}
+
+model BatteryPurchaseItem {
+  id               Int      @id @default(autoincrement())
+  purchaseId       Int
+  purchase         BatteryPurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  batteryItemId    Int?
+  itemName         String
+  itemCode         String
+  shortName        String?
+  hsnCode          String?
+  taxSlab          String?
+
+  batteryType      String?
+  technology       String?
+  voltage          String?
+  capacityAh       Float?
+  cca              Int?
+  terminalPosition String?
+
+  warrantyMonths   Int?
+  proRataMonths    Int?
+
+  qty              Int
+  ratePer          Float
+  gstPercent       Float
+  amount           Float
+
+  // Manual serial entered by user; unique inside this purchase
+  serialNo         String?
+
+  // Inward / GRN
+  location         String?
+  grnNumber        String?
+  grnDate          DateTime?
+  grnRecordDate    DateTime?
+
+  status           String   @default("Pending")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  createdById   Int?
+  createdBy     String?
+  createdType   String?
+
+  @@unique([purchaseId, serialNo])
+  @@index([purchaseId])
 }
