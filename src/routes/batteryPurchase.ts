@@ -10,6 +10,8 @@ import {
   submitBatteryPurchaseItemInward,
   saveBatteryPurchaseTransport,
   getBatteryPurchaseTransport,
+  getBatteryStockInventory,
+  getBatteryStockHistory,
 } from "../controllers/batteryPurchase.js";
 
 import { verifyToken } from "../middleware/middleware.js";
@@ -22,6 +24,9 @@ router.get("/generate-bill-no", verifyAnyToken, getBatteryPurchaseBillNo);
 
 router.post("/", verifyToken, createBatteryPurchase);
 router.get("/", verifyToken, getBatteryPurchases);
+
+router.get("/stock-inventory", verifyAnyToken, getBatteryStockInventory);
+router.get("/stock-history/:id", verifyAnyToken, getBatteryStockHistory);
 
 router.put(
   "/purchase-items/:id/inward",

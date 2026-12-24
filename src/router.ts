@@ -67,6 +67,9 @@ import EquipmentVariantRoutes from "./routes/equipmentVariant.js";
 import batteryBrandRoutes from "./routes/batteryBrand.js";
 import batteryItemRoutes from "./routes/batteryItem.js";
 import batteryPurchaseRoutes from "./routes/batteryPurchase.js";
+import tyreBrandRoutes from "./routes/tyreBrand.js";
+import tyreItemRoutes from "./routes/tyreItem.js";
+import tyrePurchaseRoutes from "./routes/tyrePurchase.js";
 
 const router = Router();
 
@@ -138,4 +141,7 @@ router.use("/equipmentVariant", EquipmentVariantRoutes);
 router.use("/battery-brands", batteryBrandRoutes);
 router.use("/battery-items", batteryItemRoutes);
 router.use("/battery-purchases", batteryPurchaseRoutes);
+router.use("/tyre-brands", tyreBrandRoutes);
+router.use("/tyre-items", tyreItemRoutes);
+router.use("/tyre-purchases", tyrePurchaseRoutes);
 export default router;

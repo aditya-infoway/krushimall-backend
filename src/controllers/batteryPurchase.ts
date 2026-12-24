@@ -723,3 +723,142 @@ export const getBatteryPurchaseTransport = async (
     return res.status(500).json({ success: false });
   }
 };
+
+// ================= BATTERY STOCK INVENTORY (list) =================
+export const getBatteryStockInventory = async (req: Request, res: Response) => {
+  try {
+    const items = await prisma.batteryItem.findMany({
+      orderBy: { id: "desc" },
+      include: {
+        batteryBrand: true,
+      },
+    });
+
+    // openingStock comes from BatteryItem.openingStock
+    // inward qty = sum of BatteryPurchaseItem.qty where status = "Inward"
+    const purchaseItems = await prisma.batteryPurchaseItem.findMany({
+      where: { status: "Inward" },
+      select: { batteryItemId: true, qty: true },
+    });
+
+    const inwardMap = new Map<number, number>();
+    purchaseItems.forEach((pi) => {
+      if (!pi.batteryItemId) return;
+      inwardMap.set(
+        pi.batteryItemId,
+        (inwardMap.get(pi.batteryItemId) || 0) + Number(pi.qty || 0),
+      );
+    });
+
+    const data = items.map((item) => {
+      const inwardQty = inwardMap.get(item.id) || 0;
+      const opStock = Number(item.openingStock || 0);
+      const currentStock = opStock + inwardQty;
+
+      return {
+        id: item.id,
+        itemName: item.batteryName,
+        codeNo: item.itemCode,
+        hsnCode: item.hsnCode || "",
+        group: item.batteryType || "",
+        taxSlab: Number(item.taxSlab || 0),
+        purchasePrice: Number(item.purchasePrice || 0),
+        salesPrice: Number(item.salesPrice || 0),
+        mrp: Number(item.mrp || 0),
+        opStock,
+        inwardQty,
+        currentStock,
+        unit: item.unit || "PCS",
+        brand: item.batteryBrand?.brandName || "",
+        status: item.status,
+      };
+    });
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error("BATTERY STOCK INVENTORY ERROR:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch battery stock inventory",
+    });
+  }
+};
+
+// ================= BATTERY STOCK HISTORY (single item) =================
+export const getBatteryStockHistory = async (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+
+    const item = await prisma.batteryItem.findUnique({
+      where: { id },
+      include: { batteryBrand: true },
+    });
+
+    if (!item) {
+      return res.status(404).json({
+        success: false,
+        message: "Battery item not found",
+      });
+    }
+
+    const purchaseItems = await prisma.batteryPurchaseItem.findMany({
+      where: {
+        batteryItemId: id,
+        status: "Inward",
+      },
+      include: {
+        purchase: {
+          include: {
+            account: { select: { accountName: true } },
+          },
+        },
+      },
+      orderBy: { updatedAt: "asc" }, // ✅ oldest first
+    });
+
+    const history: any[] = [];
+
+    // Opening Stock FIRST (top row)
+    if (Number(item.openingStock || 0) > 0) {
+      history.push({
+        date: item.createdAt,
+        type: "OPENING STOCK",
+        partyName: "-",
+        reference: "-",
+        qtyIn: Number(item.openingStock),
+        qtyOut: 0,
+        billAmount: 0,
+        createdBy: "-",
+      });
+    }
+
+    // Then purchase inwards in ascending date order
+    purchaseItems.forEach((pi) => {
+      history.push({
+        date: pi.grnRecordDate || pi.grnDate || pi.updatedAt,
+        type: "PURCHASE INWARD",
+        partyName: pi.purchase?.account?.accountName || "-",
+        reference: pi.purchase?.billNo || "-",
+        qtyIn: Number(pi.qty || 0),
+        qtyOut: 0,
+        billAmount: Number(pi.amount || 0),
+        createdBy: pi.createdBy || "-",
+      });
+    });
+
+    return res.json({
+      success: true,
+      itemName: item.batteryName,
+      codeNo: item.itemCode,
+      group: item.batteryType || "-",
+      brand: item.batteryBrand?.brandName || "-",
+      history,
+    });
+  } catch (error) {
+    console.error("BATTERY STOCK HISTORY ERROR:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch battery stock history",
+    });
+  }
+};

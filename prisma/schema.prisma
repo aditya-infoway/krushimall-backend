@@ -66,6 +66,7 @@ model Company {
   implementLeads ImplementLead[]
   orders                Order[]
   batteryPurchases BatteryPurchase[]
+  tyrePurchases TyrePurchase[]
 }
 
 model FinancialYear {
@@ -92,6 +93,7 @@ model FinancialYear {
   implementLeads ImplementLead[]
   orders                Order[]
   batteryPurchases BatteryPurchase[]
+  tyrePurchases TyrePurchase[]
   @@unique([companyId, financialYear])
 }
 
@@ -554,6 +556,9 @@ model Account {
   batteryPurchases     BatteryPurchase[] @relation("BatteryPurchaseAccount")
   batteryPurchaseCash  BatteryPurchase[] @relation("BatteryPurchaseCash")
   batteryPurchaseBank  BatteryPurchase[] @relation("BatteryPurchaseBank")
+  tyrePurchases        TyrePurchase[] @relation("TyrePurchaseAccount")
+  tyrePurchasesCash    TyrePurchase[] @relation("TyrePurchaseCash")
+  tyrePurchasesBank    TyrePurchase[] @relation("TyrePurchaseBank")
 
   createdType String?
   createdBy   String?
@@ -689,6 +694,7 @@ model Employee {
   implementPurchaseItems ImplementPurchaseItem[] @relation("ImplementPurchaseItemEmployee")
 
   batteryPurchases BatteryPurchase[]
+  tyrePurchases TyrePurchase[]
 }
 
 model Tractor {
@@ -1369,6 +1375,9 @@ model CashPayment {
   batteryPurchaseId Int?
   batteryPurchase   BatteryPurchase? @relation(fields: [batteryPurchaseId], references: [id])
 
+  tyrePurchaseId Int?
+  tyrePurchase   TyrePurchase? @relation(fields: [tyrePurchaseId], references: [id])
+ 
   implementPurchaseId Int?
   implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
   leadId Int?
@@ -1422,6 +1431,10 @@ model BankPayment {
 
   batteryPurchaseId Int?
   batteryPurchase   BatteryPurchase? @relation(fields: [batteryPurchaseId], references: [id])
+
+  tyrePurchaseId Int?
+  tyrePurchase   TyrePurchase? @relation(fields: [tyrePurchaseId], references: [id])
+
 
   implementPurchaseId Int?
   implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
@@ -3770,6 +3783,190 @@ model BatteryPurchaseItem {
   serialNo         String?
 
   // Inward / GRN
+  location         String?
+  grnNumber        String?
+  grnDate          DateTime?
+  grnRecordDate    DateTime?
+
+  status           String   @default("Pending")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  createdById   Int?
+  createdBy     String?
+  createdType   String?
+
+  @@unique([purchaseId, serialNo])
+  @@index([purchaseId])
+}
+
+
+model TyreBrand {
+  id        Int      @id @default(autoincrement())
+  brandName String   @unique
+  status    String   @default("ACTIVE")
+  image     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tyreItems TyreItem[]
+
+  @@index([status])
+}
+
+
+
+model TyreItem {
+  id                Int      @id @default(autoincrement())
+  tyreName          String
+  itemCode          String   @unique
+  shortName         String?
+
+  // Basic Info
+  brandId           Int
+  tyreBrand         TyreBrand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  tyreModel         String?
+  applicationType   String?
+
+  // Technical Specs
+  tyreType          String?   // Tube Type (TT) / Tubeless (TL) / Solid Tyre / Run Flat Tyre
+  construction      String?   // Radial / Bias / Cross Ply / Bias Belted / Solid
+  tyreSize          String?
+  tyreWidth         String?
+  aspectRatio       String?
+  rimDiameter       String?
+  plyRating         String?   // 4 PR, 6 PR ... Custom
+  loadIndex         String?
+  speedRating       String?
+  tyrePosition      String?   // Front / Rear / Steer Axle / Drive Axle / Trailer Axle / All Position
+  treadPattern      String?   // Rib / Lug / Block / Mix Lug / Agricultural R1..R4 / Other
+  vehicleVariant    String?
+
+  // Tax & Pricing
+  hsnCode           String?
+  unit              String    @default("PCS")
+  taxSlab           Float     @default(0)
+  uomGroup          String?   // List of Group
+  purchasePrice     Float     @default(0)
+  salesPrice        Float     @default(0)
+  mrp               Float     @default(0)
+
+  // Inventory & Warranty
+  openingStock      Int       @default(0)
+  minimumStock      Int       @default(0)
+  barCode           String?
+  warrantyMonths    Int?
+  warrantyKm        Int?
+  serialTracking    String?   // e.g. "Yes" / "No"
+  description       String?
+
+  status            String    @default("ACTIVE")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([itemCode])
+  @@index([brandId])
+  @@index([status])
+}
+
+
+model TyrePurchase {
+  id               Int      @id @default(autoincrement())
+  companyId        Int?
+  financialYearId  Int?
+  createdById      Int?
+  createdBy        String?
+  createdType      String?
+
+  employee         Employee?      @relation(fields: [createdById], references: [id])
+  company          Company?       @relation(fields: [companyId], references: [id])
+  financialYear    FinancialYear? @relation(fields: [financialYearId], references: [id])
+
+  billNo           String   @unique
+  accountId        Int?
+  account          Account? @relation("TyrePurchaseAccount", fields: [accountId], references: [id])
+
+  cashAccountId    Int?
+  cashAccount      Account? @relation("TyrePurchaseCash", fields: [cashAccountId], references: [id])
+
+  bankAccountId    Int?
+  bankAccount      Account? @relation("TyrePurchaseBank", fields: [bankAccountId], references: [id])
+
+  purchaseDate     DateTime?
+  purchaseBillNo   String?
+  purchaseLocation String?
+  dueDate          DateTime?
+  terms            String?
+  narration        String?
+
+  freightCharge    Float @default(0)
+  insurance        Float @default(0)
+  otherCharge      Float @default(0)
+  roundAmount      Float @default(0)
+
+  totalQty         Int   @default(0)
+  totalAmount      Float @default(0)
+  grandTotal       Float @default(0)
+  cgst             Float @default(0)
+  sgst             Float @default(0)
+  igst             Float @default(0)
+
+  paymentMode      String?
+  chequeNo         String?
+  chequeDate       DateTime?
+  clearDate        DateTime?
+  bankNarration    String?
+
+  transporterName  String?
+  mobileNumber     String?
+  vehicleNumber    String?
+  driverName       String?
+
+  status           String   @default("NOT_VERIFY")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  items            TyrePurchaseItem[]
+
+  cashPayments CashPayment[]
+  bankPayments BankPayment[]
+}
+
+model TyrePurchaseItem {
+  id               Int      @id @default(autoincrement())
+  purchaseId       Int
+  purchase         TyrePurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  tyreItemId       Int?
+  itemName         String
+  itemCode         String
+  shortName        String?
+  hsnCode          String?
+  taxSlab          String?
+
+  tyreType         String?
+  construction     String?
+  tyreSize         String?
+  tyreWidth        String?
+  aspectRatio      String?
+  rimDiameter      String?
+  plyRating        String?
+  loadIndex        String?
+  speedRating      String?
+  tyrePosition     String?
+  treadPattern     String?
+  vehicleVariant   String?
+
+  warrantyMonths   Int?
+  warrantyKm       Int?
+
+  qty              Int
+  ratePer          Float
+  gstPercent       Float
+  amount           Float
+
+  serialNo         String?
+
   location         String?
   grnNumber        String?
   grnDate          DateTime?
