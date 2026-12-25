@@ -23,6 +23,9 @@ model Admin {
   password    String
   activeToken String?
   createdAt   DateTime @default(now())
+
+  franchises  Franchise[]
+
 }
 
 model Company {
@@ -3632,13 +3635,18 @@ model VendorWebsiteVariant {
 
 model BatteryBrand {
   id        Int      @id @default(autoincrement())
-  brandName String   @unique
+  brandName String
   status    String   @default("ACTIVE")
   image        String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+   franchiseId Int?
+   franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
   batteryItems BatteryItem[] 
+
+  @@unique([franchiseId, brandName])
 
   @@index([status])
 }
@@ -3647,8 +3655,11 @@ model BatteryBrand {
 model BatteryItem {
   id                Int      @id @default(autoincrement())
   batteryName       String
-  itemCode          String   @unique
+  itemCode          String
   shortName         String?
+
+  franchiseId       Int?
+  franchise         Franchise? @relation(fields: [franchiseId], references: [id])
 
   // Basic Info
   brandId           Int
@@ -3684,6 +3695,7 @@ model BatteryItem {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
+  @@unique([franchiseId, itemCode])
   @@index([itemCode])
   @@index([brandId])
   @@index([status])
@@ -3803,14 +3815,18 @@ model BatteryPurchaseItem {
 
 model TyreBrand {
   id        Int      @id @default(autoincrement())
-  brandName String   @unique
+  brandName   String
   status    String   @default("ACTIVE")
   image     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Restrict)
+
   tyreItems TyreItem[]
 
+  @@unique([franchiseId, brandName])
   @@index([status])
 }
 
@@ -3819,7 +3835,7 @@ model TyreBrand {
 model TyreItem {
   id                Int      @id @default(autoincrement())
   tyreName          String
-  itemCode          String   @unique
+  itemCode    String
   shortName         String?
 
   // Basic Info
@@ -3864,7 +3880,11 @@ model TyreItem {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  @@index([itemCode])
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Restrict)
+
+  @@unique([franchiseId, itemCode])
+  @@index([franchiseId])
   @@index([brandId])
   @@index([status])
 }
@@ -3982,4 +4002,39 @@ model TyrePurchaseItem {
 
   @@unique([purchaseId, serialNo])
   @@index([purchaseId])
+}
+
+
+
+model Franchise {
+  id              Int      @id @default(autoincrement())
+  franchiseCode   String?  @unique
+  name            String
+  ownerName       String
+  email           String   @unique
+  password        String
+  mobile          String
+  alternateMobile String?
+  gstNumber       String?
+  panNumber       String?
+  country         String   @default("India")
+  state           String?
+  district        String?
+  city            String?
+  pincode         String?
+  address         String?
+  isActive        Boolean  @default(true)
+  createdById     Int?
+  createdBy       Admin?   @relation(fields: [createdById], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+
+  batteryBrands BatteryBrand[]
+  batteryItems BatteryItem[]
+
+
+  tyreBrands TyreBrand[]
+  tyreItems  TyreItem[]
+
 }

@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
-import prisma from "../lib/prisma.js";
+import prisma from "../../lib/prisma.js";
+
+const getFranchiseId = (req: Request): number => (req as any).franchise.id;
 
 // Create Battery Item
 export const createBatteryItem = async (req: Request, res: Response) => {
@@ -42,7 +44,11 @@ export const createBatteryItem = async (req: Request, res: Response) => {
 
     // ✅ Validate brand exists & is active
     const brand = await prisma.batteryBrand.findFirst({
-      where: { id: Number(brandId), status: "ACTIVE" },
+      where: {
+        id: Number(brandId),
+        status: "ACTIVE",
+        franchiseId: getFranchiseId(req),
+      },
     });
 
     if (!brand) {
@@ -51,8 +57,8 @@ export const createBatteryItem = async (req: Request, res: Response) => {
         message: "Selected Battery Brand not found or inactive",
       });
     }
-    const existing = await prisma.batteryItem.findUnique({
-      where: { itemCode: itemCode.trim() },
+    const existing = await prisma.batteryItem.findFirst({
+      where: { itemCode: itemCode.trim(), franchiseId: getFranchiseId(req) },
     });
 
     if (existing) {
@@ -64,6 +70,7 @@ export const createBatteryItem = async (req: Request, res: Response) => {
 
     const item = await prisma.batteryItem.create({
       data: {
+        franchiseId: getFranchiseId(req),
         batteryName: batteryName.trim(),
         itemCode: itemCode.trim(),
         shortName: shortName || null,
@@ -109,6 +116,7 @@ export const createBatteryItem = async (req: Request, res: Response) => {
 export const getBatteryItems = async (req: Request, res: Response) => {
   try {
     const items = await prisma.batteryItem.findMany({
+      where: { franchiseId: getFranchiseId(req) },
       orderBy: { id: "desc" },
       include: { batteryBrand: true },
     });
@@ -130,7 +138,7 @@ export const getBatteryItems = async (req: Request, res: Response) => {
 export const getActiveBatteryItems = async (req: Request, res: Response) => {
   try {
     const items = await prisma.batteryItem.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", franchiseId: getFranchiseId(req) },
       orderBy: { id: "desc" },
       include: { batteryBrand: true },
     });
@@ -151,8 +159,11 @@ export const getActiveBatteryItems = async (req: Request, res: Response) => {
 // Get Battery Item by ID
 export const getBatteryItemById = async (req: Request, res: Response) => {
   try {
-    const item = await prisma.batteryItem.findUnique({
-      where: { id: Number(req.params.id) },
+    const item = await prisma.batteryItem.findFirst({
+      where: {
+        id: Number(req.params.id) || 0,
+        franchiseId: getFranchiseId(req),
+      },
       include: { batteryBrand: true },
     });
 
@@ -182,12 +193,36 @@ export const updateBatteryItem = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     const body = req.body || {};
 
-    const existing = await prisma.batteryItem.findUnique({ where: { id } });
+    const franchiseId = getFranchiseId(req);
+    const existing = await prisma.batteryItem.findFirst({
+      where: { id, franchiseId },
+    });
     if (!existing) {
       return res.status(404).json({
         success: false,
         message: "Battery item not found",
       });
+    }
+
+    if (body.brandId !== undefined) {
+      const brand = await prisma.batteryBrand.findFirst({
+        where: { id: Number(body.brandId), franchiseId },
+      });
+      if (!brand) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Battery Brand not found" });
+      }
+    }
+
+    const itemCode = body.itemCode?.trim() || existing.itemCode;
+    const duplicate = await prisma.batteryItem.findFirst({
+      where: { franchiseId, itemCode, id: { not: id } },
+    });
+    if (duplicate) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Item Code already exists" });
     }
 
     const updated = await prisma.batteryItem.update({
@@ -262,7 +297,9 @@ export const deleteBatteryItem = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
-    const existing = await prisma.batteryItem.findUnique({ where: { id } });
+    const existing = await prisma.batteryItem.findFirst({
+      where: { id, franchiseId: getFranchiseId(req) },
+    });
     if (!existing) {
       return res.status(404).json({
         success: false,

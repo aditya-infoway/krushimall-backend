@@ -64,12 +64,10 @@ import implementFollowUpRoutes from "./routes/implementFollowUpRoutes.js";
 import implementTestdriveRoutes from "./routes/implementTestDriveRoutes.js";
 import implementVariantMasterRoutes from "./routes/implementvariantmaster.js";
 import EquipmentVariantRoutes from "./routes/equipmentVariant.js";
-import batteryBrandRoutes from "./routes/batteryBrand.js";
-import batteryItemRoutes from "./routes/batteryItem.js";
 import batteryPurchaseRoutes from "./routes/batteryPurchase.js";
-import tyreBrandRoutes from "./routes/tyreBrand.js";
-import tyreItemRoutes from "./routes/tyreItem.js";
 import tyrePurchaseRoutes from "./routes/tyrePurchase.js";
+import franchiseRoutes from "./routes/franchise.js";
+import franchisesRoutes from "./routes/franchise/index.js";
 
 const router = Router();
 
@@ -138,10 +136,12 @@ router.use("/implement-followup", implementFollowUpRoutes);
 router.use("/implement-test-drives", implementTestdriveRoutes);
 router.use("/implement-variant-master", implementVariantMasterRoutes);
 router.use("/equipmentVariant", EquipmentVariantRoutes);
-router.use("/battery-brands", batteryBrandRoutes);
-router.use("/battery-items", batteryItemRoutes);
+
 router.use("/battery-purchases", batteryPurchaseRoutes);
-router.use("/tyre-brands", tyreBrandRoutes);
-router.use("/tyre-items", tyreItemRoutes);
+
 router.use("/tyre-purchases", tyrePurchaseRoutes);
+router.use("/franchise", franchiseRoutes);
+
+router.use("/franchises", franchisesRoutes);
+
 export default router;

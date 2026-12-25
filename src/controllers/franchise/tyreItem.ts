@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
-import prisma from "../lib/prisma.js";
+import prisma from "../../lib/prisma.js";
+
+const getFranchiseId = (req: Request): number => (req as any).franchise.id;
 
 // Create Tyre Item
 export const createTyreItem = async (req: Request, res: Response) => {
@@ -48,8 +50,10 @@ export const createTyreItem = async (req: Request, res: Response) => {
       });
     }
 
+    const franchiseId = getFranchiseId(req);
+
     const brand = await prisma.tyreBrand.findFirst({
-      where: { id: Number(brandId), status: "ACTIVE" },
+      where: { id: Number(brandId), franchiseId, status: "ACTIVE" },
     });
     if (!brand) {
       return res.status(400).json({
@@ -58,8 +62,8 @@ export const createTyreItem = async (req: Request, res: Response) => {
       });
     }
 
-    const existing = await prisma.tyreItem.findUnique({
-      where: { itemCode: itemCode.trim() },
+    const existing = await prisma.tyreItem.findFirst({
+      where: { franchiseId, itemCode: itemCode.trim() },
     });
     if (existing) {
       return res
@@ -69,6 +73,7 @@ export const createTyreItem = async (req: Request, res: Response) => {
 
     const item = await prisma.tyreItem.create({
       data: {
+        franchiseId,
         tyreName: tyreName.trim(),
         itemCode: itemCode.trim(),
         shortName: shortName || null,
@@ -119,6 +124,7 @@ export const createTyreItem = async (req: Request, res: Response) => {
 export const getTyreItems = async (req: Request, res: Response) => {
   try {
     const items = await prisma.tyreItem.findMany({
+      where: { franchiseId: getFranchiseId(req) },
       orderBy: { id: "desc" },
       include: { tyreBrand: true },
     });
@@ -135,7 +141,7 @@ export const getTyreItems = async (req: Request, res: Response) => {
 export const getActiveTyreItems = async (req: Request, res: Response) => {
   try {
     const items = await prisma.tyreItem.findMany({
-      where: { status: "ACTIVE" },
+      where: { franchiseId: getFranchiseId(req), status: "ACTIVE" },
       orderBy: { id: "desc" },
       include: { tyreBrand: true },
     });
@@ -151,8 +157,8 @@ export const getActiveTyreItems = async (req: Request, res: Response) => {
 // Get Tyre Item by ID
 export const getTyreItemById = async (req: Request, res: Response) => {
   try {
-    const item = await prisma.tyreItem.findUnique({
-      where: { id: Number(req.params.id) },
+    const item = await prisma.tyreItem.findFirst({
+      where: { id: Number(req.params.id), franchiseId: getFranchiseId(req) },
       include: { tyreBrand: true },
     });
     if (!item) {
@@ -175,11 +181,37 @@ export const updateTyreItem = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     const body = req.body || {};
 
-    const existing = await prisma.tyreItem.findUnique({ where: { id } });
+    const franchiseId = getFranchiseId(req);
+
+    const existing = await prisma.tyreItem.findFirst({
+      where: { id, franchiseId },
+    });
     if (!existing) {
       return res
         .status(404)
         .json({ success: false, message: "Tyre item not found" });
+    }
+
+    if (body.brandId !== undefined) {
+      const brand = await prisma.tyreBrand.findFirst({
+        where: { id: Number(body.brandId), franchiseId },
+      });
+      if (!brand) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Selected Tyre Brand not found" });
+      }
+    }
+
+    if (body.itemCode?.trim()) {
+      const duplicate = await prisma.tyreItem.findFirst({
+        where: { franchiseId, itemCode: body.itemCode.trim(), id: { not: id } },
+      });
+      if (duplicate) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Item Code already exists" });
+      }
     }
 
     const updated = await prisma.tyreItem.update({
@@ -255,7 +287,9 @@ export const updateTyreItem = async (req: Request, res: Response) => {
 export const deleteTyreItem = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const existing = await prisma.tyreItem.findUnique({ where: { id } });
+    const existing = await prisma.tyreItem.findFirst({
+      where: { id, franchiseId: getFranchiseId(req) },
+    });
     if (!existing) {
       return res
         .status(404)
