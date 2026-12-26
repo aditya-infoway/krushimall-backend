@@ -64,7 +64,7 @@ import implementFollowUpRoutes from "./routes/implementFollowUpRoutes.js";
 import implementTestdriveRoutes from "./routes/implementTestDriveRoutes.js";
 import implementVariantMasterRoutes from "./routes/implementvariantmaster.js";
 import EquipmentVariantRoutes from "./routes/equipmentVariant.js";
-import batteryPurchaseRoutes from "./routes/batteryPurchase.js";
+import batteryPurchaseRoutes from "./routes/franchise/batteryPurchase.js";
 import tyrePurchaseRoutes from "./routes/tyrePurchase.js";
 import franchiseRoutes from "./routes/franchise.js";
 import franchisesRoutes from "./routes/franchise/index.js";

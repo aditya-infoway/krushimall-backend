@@ -2,127 +2,6 @@ import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 import { computeClosing } from "./ledger.js";
 
-// export const createAccount = async (req: Request, res: Response) => {
-//   try {
-//     const user = (req as any).user;
-//     const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
- 
-//     if (role === "BRANCH" && !user?.branchId) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Branch ID missing from token — cannot create account",
-//       });
-//     }
- 
-//     // ⚠️ CONFIRMED: schema.prisma mein Account.createdById FK sirf Employee.id
-//     // ko point karta hai. Admin/Branch table ka id Employee table mein exist
-//     // nahi karta, isliye unke case mein FK todega agar force set kiya.
-//     //
-//     // Fix: jo bhi ID set karni ho (body se ya user.id se), pehle DB mein
-//     // verify karo ki wo Employee row actually exist karti hai. Nahi karti
-//     // to null bhejo — createdBy (name) aur createdType (role) string fields
-//     // already poori tracking info rakhte hain, unpe FK constraint nahi hai.
-//     const rawCreatedById = req.body.createdById
-//       ? Number(req.body.createdById)
-//       : Number(user?.id);
- 
-//     let createdById: number | null = null;
- 
-//     if (rawCreatedById && !Number.isNaN(rawCreatedById)) {
-//       const employeeExists = await prisma.employee.findUnique({
-//         where: { id: rawCreatedById },
-//         select: { id: true },
-//       });
-//       if (employeeExists) {
-//         createdById = rawCreatedById;
-//       }
-//     }
- 
-//     const payload = {
-//       ...req.body,
- 
-//       openingBalance: Number(req.body.openingBalance || 0),
-//       closingBalance: Number(req.body.openingBalance || 0),
- 
-//       birthday: req.body.birthday ? new Date(req.body.birthday) : null,
-//       anniversary: req.body.anniversary ? new Date(req.body.anniversary) : null,
- 
-//       createdType: req.body.createdType || role,
-//       createdBy: req.body.createdBy || user?.employeeName || user?.name,
-//       createdById,
-//       branchId: user?.branchId ? Number(user.branchId) : null,
-//     };
- 
-//     const account = await prisma.account.create({
-//       data: payload,
-//     });
- 
-//     res.status(201).json({
-//       success: true,
-//       data: account,
-//       message: "Account created successfully",
-//     });
-//   } catch (error) {
-//     console.log("Create Account Error:", error);
- 
-//     res.status(500).json({
-//       success: false,
-//       message: "Failed to create account",
-//     });
-//   }
-// };
- 
-
-// export const getAccounts = async (req: Request, res: Response) => {
-//   try {
-//     const user = (req as any).user;
-//   const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-
-//     const whereClause: any = {};
-
-//     if (role === "BRANCH") {
-//       whereClause.branchId = Number(user.branchId);
-//     } else if (role !== "ADMIN") {
-//       // Accountant, Sales Executive, etc.
-//       whereClause.createdById = Number(user.id);
-//       whereClause.createdType = role;
-//     }
-
-//     const accounts = await prisma.account.findMany({
-//       where: whereClause,
-//       include: {
-//         employee: {
-//           select: {
-//             id: true,
-//             employeeName: true,
-//           },
-//         },
-//         createdByBranch: {
-//           select: {
-//             id: true,
-//             branchName: true,
-//           },
-//         },
-//       },
-//       orderBy: {
-//         id: "desc",
-//       },
-//     });
-
-//     return res.status(200).json({
-//       success: true,
-//       data: accounts,
-//     });
-//   } catch (error) {
-//     console.log(error);
-
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to fetch accounts",
-//     });
-//   }
-// };
-
 export const createAccount = async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
@@ -150,7 +29,11 @@ export const createAccount = async (req: Request, res: Response) => {
       }
 
       createdBy =
-        admin.name || admin.adminName || admin.username || user?.name || "Admin";
+        admin.name ||
+        admin.adminName ||
+        admin.username ||
+        user?.name ||
+        "Admin";
       // createdById null rahega (FK sirf Employee ko point karta hai)
     }
 
@@ -220,6 +103,7 @@ export const createAccount = async (req: Request, res: Response) => {
     // ==========================================
     const payload = {
       ...req.body,
+      franchiseId: null,
 
       openingBalance: Number(req.body.openingBalance || 0),
       closingBalance: Number(req.body.openingBalance || 0),
@@ -256,9 +140,7 @@ export const getAccounts = async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
 
-    const role = user?.role
-      ?.toUpperCase()
-      .replace(/\s+/g, "_");
+    const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
 
     const scope = req.query.scope;
 
@@ -267,37 +149,23 @@ export const getAccounts = async (req: Request, res: Response) => {
     // ==========================================
     // SCOPE = ALL
     // ==========================================
-
     if (scope === "all") {
-      // Everyone gets all accounts
-      // No role restriction
-    }
+      // Everyone gets all SUPERADMIN accounts (never franchise accounts)
+      whereClause.franchiseId = null;
+    } else {
+      // Every superadmin query is scoped to non-franchise accounts
+      whereClause.franchiseId = null;
 
-    // ==========================================
-    // NORMAL ROLE-BASED ACCESS
-    // ==========================================
-
-    else {
       if (role === "ADMIN") {
-        // Admin sees all
-      }
-
-      else if (role === "BRANCH") {
+        // Admin sees all (still only franchiseId: null)
+      } else if (role === "BRANCH") {
         whereClause.branchId = Number(user.branchId);
-      }
-
-      else if (role === "TEAM_LEAD") {
-        // Team Lead sees own + team accounts
+      } else if (role === "TEAM_LEAD") {
         whereClause.teamLeadId = Number(user.id);
-      }
-
-      else if (role === "SALES_EXECUTIVE") {
-        // Sales Executive sees own accounts
+      } else if (role === "SALES_EXECUTIVE") {
         whereClause.createdById = Number(user.id);
         whereClause.createdType = "SALES_EXECUTIVE";
-      }
-
-      else {
+      } else {
         whereClause.createdById = Number(user.id);
         whereClause.createdType = role;
       }
@@ -354,7 +222,6 @@ export const getAccounts = async (req: Request, res: Response) => {
       success: true,
       data,
     });
-
   } catch (error) {
     console.log("Get Accounts Error:", error);
 
@@ -371,6 +238,7 @@ export const getAccountById = async (req: Request, res: Response) => {
 
     const whereClause: any = {
       id: Number(req.params.id),
+      franchiseId: null,
     };
 
     if (role === "BRANCH") {
@@ -418,14 +286,24 @@ export const getAccountById = async (req: Request, res: Response) => {
     });
   }
 };
+
 export const updateAccount = async (req: Request, res: Response) => {
   try {
     const openingBalance = Number(req.body.openingBalance || 0);
 
+    const existing = await prisma.account.findFirst({
+      where: { id: Number(req.params.id), franchiseId: null },
+      select: { id: true },
+    });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Account not found",
+      });
+    }
+
     const account = await prisma.account.update({
-      where: {
-        id: Number(req.params.id),
-      },
+      where: { id: existing.id },
       data: {
         accountName: req.body.accountName,
         printName: req.body.printName,
@@ -433,7 +311,6 @@ export const updateAccount = async (req: Request, res: Response) => {
         drCr: req.body.drCr,
 
         openingBalance,
-      
 
         country: req.body.country,
         countryCode: req.body.countryCode,
@@ -486,12 +363,20 @@ export const updateAccount = async (req: Request, res: Response) => {
 
 export const deleteAccount = async (req: Request, res: Response) => {
   try {
-    await prisma.account.delete({
-      where: {
-        id: Number(req.params.id),
-      },
+    const existing = await prisma.account.findFirst({
+      where: { id: Number(req.params.id), franchiseId: null },
+      select: { id: true },
     });
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Account not found",
+      });
+    }
 
+    await prisma.account.delete({
+      where: { id: existing.id },
+    });
     res.status(200).json({
       success: true,
       message: "Account deleted successfully",

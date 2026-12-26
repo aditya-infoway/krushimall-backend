@@ -1,14 +1,16 @@
+// controllers/franchise/batteryPurchase.ts
 import { Request, Response } from "express";
-import prisma from "../lib/prisma.js";
-import { generateBillNo } from "../utils/generatepurchaseBillNo.js";
-import { generateCashPaymentVoucher } from "../utils/generateCashPaymentVoucher.js";
-import { generateBankPaymentVoucher } from "../utils/generateBankPaymentVoucher.js";
+import prisma from "../../lib/prisma.js";
+import { generateFranchiseBillNo } from "../../utils/generateFranchiseBillNo.js";
+import { generateCashPaymentVoucher } from "../../utils/generateCashPaymentVoucher.js";
+import { generateBankPaymentVoucher } from "../../utils/generateBankPaymentVoucher.js";
+import { getFranchiseId, sendError, parseId } from "./utils.js";
 
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 
 const getCreatorInfo = (user: any) => {
   const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-  const name = user?.employeeName || user?.name || "Admin";
+  const name = user?.employeeName || user?.name || "Franchise";
   const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role);
   return {
     role,
@@ -36,6 +38,8 @@ const parseDate = (value: any): Date | null => {
 // ================= CREATE =================
 export const createBatteryPurchase = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+
     const {
       companyId,
       financialYearId,
@@ -67,89 +71,93 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
     } = req.body;
 
     const purchaseAmount = Number(grandTotal || 0);
-
     if (purchaseAmount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Purchase amount must be greater than zero",
-      });
+      return sendError(res, 400, "Purchase amount must be greater than zero");
     }
+
+    // Party account (must belong to this franchise)
+    const partyAccount = await prisma.account.findFirst({
+      where: { id: Number(accountId), franchiseId },
+    });
+    if (!partyAccount)
+      return sendError(res, 404, "Selected party account not found");
 
     // Cash balance check
     if (terms?.toLowerCase() === "cash") {
-      if (!cashAccountId) {
-        return res.status(400).json({
-          success: false,
-          message: "Please select a cash account",
-        });
-      }
-      const cashAccount = await prisma.account.findUnique({
-        where: { id: Number(cashAccountId) },
+      if (!cashAccountId)
+        return sendError(res, 400, "Please select a cash account");
+      const cashAccount = await prisma.account.findFirst({
+        where: { id: Number(cashAccountId), franchiseId },
       });
-      if (!cashAccount) {
-        return res.status(404).json({
-          success: false,
-          message: "Selected cash account was not found",
-        });
-      }
+      if (!cashAccount)
+        return sendError(res, 404, "Selected cash account was not found");
       const availableBalance =
         cashAccount.drCr === "Dr" ? Number(cashAccount.closingBalance || 0) : 0;
-      if (availableBalance < purchaseAmount) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient balance in ${cashAccount.accountName}`,
-        });
-      }
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${cashAccount.accountName}`,
+        );
     }
 
     // Bank balance check
     if (terms?.toLowerCase() === "bank") {
-      if (!bankAccountId) {
-        return res.status(400).json({
-          success: false,
-          message: "Please select a bank account",
-        });
-      }
-      const bankAccount = await prisma.account.findUnique({
-        where: { id: Number(bankAccountId) },
+      if (!bankAccountId)
+        return sendError(res, 400, "Please select a bank account");
+      const bankAccount = await prisma.account.findFirst({
+        where: { id: Number(bankAccountId), franchiseId },
       });
-      if (!bankAccount) {
-        return res.status(404).json({
-          success: false,
-          message: "Selected bank account was not found",
-        });
-      }
+      if (!bankAccount)
+        return sendError(res, 404, "Selected bank account was not found");
       const availableBalance =
         bankAccount.drCr === "Dr" ? Number(bankAccount.closingBalance || 0) : 0;
-      if (availableBalance < purchaseAmount) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient balance in ${bankAccount.accountName}`,
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${bankAccount.accountName}`,
+        );
+    }
+
+    // Validate batteryItemIds belong to this franchise
+    for (const item of items || []) {
+      if (item.batteryItemId) {
+        const bi = await prisma.batteryItem.findFirst({
+          where: { id: Number(item.batteryItemId), franchiseId },
+          select: { id: true },
         });
+        if (!bi)
+          return sendError(
+            res,
+            400,
+            `Battery item ${item.batteryItemId} not found for this franchise`,
+          );
       }
     }
 
-    // Check serials unique within this purchase
+    // Duplicate serials within this purchase
     const seenSerials = new Set<string>();
     for (const item of items || []) {
       if (item.serialNo) {
         const s = String(item.serialNo).trim();
         if (!s) continue;
-        if (seenSerials.has(s)) {
-          return res.status(400).json({
-            success: false,
-            message: `Duplicate serial number "${s}" within this purchase`,
-          });
-        }
+        if (seenSerials.has(s))
+          return sendError(
+            res,
+            400,
+            `Duplicate serial number "${s}" within this purchase`,
+          );
         seenSerials.add(s);
       }
     }
 
-    const billNo = await generateBillNo(
+    const billNo = await generateFranchiseBillNo(
       "BATTERY_PURCHASE",
       "batteryPurchase",
       Number(companyId),
       Number(financialYearId),
+      franchiseId,
     );
 
     const user = (req as any).user;
@@ -188,6 +196,7 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
         igst: Number(igst || 0),
         grandTotal: Number(grandTotal || 0),
         status: "NOT_VERIFY",
+        franchiseId,
         items: {
           create:
             items?.map((item: any) => ({
@@ -216,6 +225,7 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
               gstPercent: Number(item.gstPercent),
               amount: Number(item.amount),
               serialNo: item.serialNo ? String(item.serialNo).trim() : null,
+              franchiseId,
             })) || [],
         },
       },
@@ -224,61 +234,50 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
 
     // Credit account update
     if (terms?.toLowerCase() === "credit" && accountId) {
-      const account = await prisma.account.findUnique({
+      const currentBalance = Number(partyAccount.closingBalance || 0);
+      const creditAmount = Number(grandTotal || 0);
+      let closingBalance = currentBalance;
+      let balanceType = partyAccount.drCr;
+      if (balanceType === "Cr") closingBalance += creditAmount;
+      else if (currentBalance >= creditAmount) closingBalance -= creditAmount;
+      else {
+        closingBalance = creditAmount - currentBalance;
+        balanceType = "Cr";
+      }
+      await prisma.account.update({
         where: { id: Number(accountId) },
+        data: { closingBalance, drCr: balanceType },
       });
-      if (account) {
-        const currentBalance = Number(account.closingBalance || 0);
-        const creditAmount = Number(grandTotal || 0);
-        let closingBalance = currentBalance;
-        let balanceType = account.drCr;
-
-        if (balanceType === "Cr") {
-          closingBalance += creditAmount;
-        } else {
-          if (currentBalance >= creditAmount) {
-            closingBalance -= creditAmount;
-          } else {
-            closingBalance = creditAmount - currentBalance;
-            balanceType = "Cr";
-          }
-        }
-
-        await prisma.account.update({
-          where: { id: Number(accountId) },
-          data: { closingBalance, drCr: balanceType },
-        });
-      }
     } else if (terms?.toLowerCase() === "cash" && cashAccountId) {
-      const account = await prisma.account.findUnique({
+      const currentBalance = Number(
+        (
+          await prisma.account.findFirst({
+            where: { id: Number(cashAccountId), franchiseId },
+          })
+        )?.closingBalance || 0,
+      );
+      await prisma.account.update({
         where: { id: Number(cashAccountId) },
+        data: {
+          closingBalance: currentBalance - Number(grandTotal),
+          drCr: "Dr",
+        },
       });
-      if (account) {
-        const currentBalance = Number(account.closingBalance || 0);
-        const cashAmount = Number(grandTotal || 0);
-        await prisma.account.update({
-          where: { id: Number(cashAccountId) },
-          data: {
-            closingBalance: currentBalance - cashAmount,
-            drCr: "Dr",
-          },
-        });
-      }
     } else if (terms?.toLowerCase() === "bank" && bankAccountId) {
-      const account = await prisma.account.findUnique({
+      const currentBalance = Number(
+        (
+          await prisma.account.findFirst({
+            where: { id: Number(bankAccountId), franchiseId },
+          })
+        )?.closingBalance || 0,
+      );
+      await prisma.account.update({
         where: { id: Number(bankAccountId) },
+        data: {
+          closingBalance: currentBalance - Number(grandTotal),
+          drCr: "Dr",
+        },
       });
-      if (account) {
-        const currentBalance = Number(account.closingBalance || 0);
-        const bankAmount = Number(grandTotal || 0);
-        await prisma.account.update({
-          where: { id: Number(bankAccountId) },
-          data: {
-            closingBalance: currentBalance - bankAmount,
-            drCr: "Dr",
-          },
-        });
-      }
     }
 
     // Cash voucher
@@ -301,6 +300,7 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
           narration: narration || "",
           createdBy: name,
           createdType: role,
+          franchiseId,
         },
       });
     }
@@ -329,6 +329,7 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
           narration: narration || "",
           createdBy: name,
           createdType: role,
+          franchiseId,
         },
       });
     }
@@ -340,39 +341,31 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error("CREATE BATTERY PURCHASE ERROR:", error);
-
     if (error.code === "P2002") {
       const target = error.meta?.target || [];
-      if (String(target).includes("serialNo")) {
-        return res.status(400).json({
-          success: false,
-          message: "Duplicate battery serial number within this purchase",
-        });
-      }
-      return res.status(400).json({
-        success: false,
-        message: "Duplicate value already exists",
-      });
+      if (String(target).includes("serialNo"))
+        return sendError(
+          res,
+          400,
+          "Duplicate battery serial number within this purchase",
+        );
+      return sendError(res, 400, "Duplicate value already exists");
     }
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to create battery purchase",
-    });
+    return sendError(res, 500, "Failed to create battery purchase");
   }
 };
 
 // ================= UPDATE =================
 export const updateBatteryPurchase = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
-    const existing = await prisma.batteryPurchase.findUnique({ where: { id } });
-    if (!existing) {
-      return res.status(404).json({
-        success: false,
-        message: "Battery purchase not found",
-      });
-    }
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.batteryPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Battery purchase not found");
 
     const {
       accountId,
@@ -402,18 +395,24 @@ export const updateBatteryPurchase = async (req: Request, res: Response) => {
       items,
     } = req.body;
 
-    // Check serials unique
+    // Validate party account ownership
+    const party = await prisma.account.findFirst({
+      where: { id: Number(accountId), franchiseId },
+    });
+    if (!party) return sendError(res, 404, "Selected party account not found");
+
+    // Serial uniqueness check
     const seenSerials = new Set<string>();
     for (const item of items || []) {
       if (item.serialNo) {
         const s = String(item.serialNo).trim();
         if (!s) continue;
-        if (seenSerials.has(s)) {
-          return res.status(400).json({
-            success: false,
-            message: `Duplicate serial number "${s}" within this purchase`,
-          });
-        }
+        if (seenSerials.has(s))
+          return sendError(
+            res,
+            400,
+            `Duplicate serial number "${s}" within this purchase`,
+          );
         seenSerials.add(s);
       }
     }
@@ -474,6 +473,7 @@ export const updateBatteryPurchase = async (req: Request, res: Response) => {
             gstPercent: Number(item.gstPercent),
             amount: Number(item.amount),
             serialNo: item.serialNo ? String(item.serialNo).trim() : null,
+            franchiseId,
           })),
         },
       },
@@ -487,18 +487,24 @@ export const updateBatteryPurchase = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("UPDATE BATTERY PURCHASE ERROR:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Update failed",
-    });
+    return sendError(res, 500, "Update failed");
   }
 };
 
 // ================= VERIFY =================
 export const verifyBatteryPurchase = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.batteryPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Battery purchase not found");
+
     await prisma.batteryPurchase.update({
-      where: { id: Number(req.params.id) },
+      where: { id },
       data: { status: "VERIFY" },
     });
     return res.json({
@@ -507,26 +513,17 @@ export const verifyBatteryPurchase = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Verification failed",
-    });
+    return sendError(res, 500, "Verification failed");
   }
 };
 
 // ================= LIST =================
 export const getBatteryPurchases = async (req: Request, res: Response) => {
   try {
-    const user = (req as any).user;
-    const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-    const hasFullAccess = NON_EMPLOYEE_ROLES.includes(role);
-
-    const whereCondition = hasFullAccess
-      ? {}
-      : { createdById: Number(user.id) };
+    const franchiseId = getFranchiseId(req);
 
     const purchases = await prisma.batteryPurchase.findMany({
-      where: whereCondition,
+      where: { franchiseId },
       include: {
         account: true,
         items: true,
@@ -549,30 +546,27 @@ export const getBatteryPurchases = async (req: Request, res: Response) => {
     return res.json({ success: true, data });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch battery purchases",
-    });
+    return sendError(res, 500, "Failed to fetch battery purchases");
   }
 };
 
 // ================= BY ID =================
 export const getBatteryPurchaseById = async (req: Request, res: Response) => {
   try {
-    const purchase = await prisma.batteryPurchase.findUnique({
-      where: { id: Number(req.params.id) },
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const purchase = await prisma.batteryPurchase.findFirst({
+      where: { id, franchiseId },
       include: {
         account: true,
         items: true,
         employee: { select: { id: true, employeeName: true } },
       },
     });
-    if (!purchase) {
-      return res.status(404).json({
-        success: false,
-        message: "Battery purchase not found",
-      });
-    }
+    if (!purchase) return sendError(res, 404, "Battery purchase not found");
+
     return res.json({
       success: true,
       data: {
@@ -585,49 +579,50 @@ export const getBatteryPurchaseById = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch battery purchase",
-    });
+    return sendError(res, 500, "Failed to fetch battery purchase");
   }
 };
 
 // ================= DELETE =================
 export const deleteBatteryPurchase = async (req: Request, res: Response) => {
   try {
-    await prisma.batteryPurchase.delete({
-      where: { id: Number(req.params.id) },
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.batteryPurchase.findFirst({
+      where: { id, franchiseId },
     });
+    if (!existing) return sendError(res, 404, "Battery purchase not found");
+
+    await prisma.batteryPurchase.delete({ where: { id } });
     return res.json({
       success: true,
       message: "Battery purchase deleted successfully",
     });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to delete battery purchase",
-    });
+    return sendError(res, 500, "Failed to delete battery purchase");
   }
 };
 
-// ================= BILL NO =================
+// ================= BILL NO (preview) =================
 export const getBatteryPurchaseBillNo = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
     const { companyId, financialYearId } = req.query;
-    const billNo = await generateBillNo(
+
+    const billNo = await generateFranchiseBillNo(
       "BATTERY_PURCHASE",
       "batteryPurchase",
       Number(companyId),
       Number(financialYearId),
+      franchiseId,
     );
     return res.json({ success: true, billNo });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to generate bill no",
-    });
+    return sendError(res, 500, "Failed to generate bill no");
   }
 };
 
@@ -637,7 +632,16 @@ export const submitBatteryPurchaseItemInward = async (
   res: Response,
 ) => {
   try {
-    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    // Item must belong to this franchise
+    const existing = await prisma.batteryPurchaseItem.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing)
+      return sendError(res, 404, "Battery purchase item not found");
 
     const user = (req as any).user;
     const { role, name, createdById } = getCreatorInfo(user);
@@ -652,8 +656,6 @@ export const submitBatteryPurchaseItemInward = async (
         grnDate: parseDate(grnDate),
         grnRecordDate: parseDate(grnRecordDate),
         status: "Inward",
-
-        // ✅ save creator info on inward
         createdById,
         createdBy: name,
         createdType: role,
@@ -667,10 +669,7 @@ export const submitBatteryPurchaseItemInward = async (
     });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to save inward",
-    });
+    return sendError(res, 500, "Failed to save inward");
   }
 };
 
@@ -680,7 +679,15 @@ export const saveBatteryPurchaseTransport = async (
   res: Response,
 ) => {
   try {
-    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.batteryPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Battery purchase not found");
+
     const { transporterName, mobileNumber, vehicleNumber, driverName } =
       req.body;
 
@@ -696,10 +703,7 @@ export const saveBatteryPurchaseTransport = async (
     });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to save transport details",
-    });
+    return sendError(res, 500, "Failed to save transport details");
   }
 };
 
@@ -708,8 +712,12 @@ export const getBatteryPurchaseTransport = async (
   res: Response,
 ) => {
   try {
-    const purchase = await prisma.batteryPurchase.findUnique({
-      where: { id: Number(req.params.id) },
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const purchase = await prisma.batteryPurchase.findFirst({
+      where: { id, franchiseId },
       select: {
         transporterName: true,
         mobileNumber: true,
@@ -720,24 +728,23 @@ export const getBatteryPurchaseTransport = async (
     return res.json({ success: true, data: purchase });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ success: false });
+    return sendError(res, 500, "Failed");
   }
 };
 
-// ================= BATTERY STOCK INVENTORY (list) =================
+// ================= BATTERY STOCK INVENTORY =================
 export const getBatteryStockInventory = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+
     const items = await prisma.batteryItem.findMany({
+      where: { franchiseId },
       orderBy: { id: "desc" },
-      include: {
-        batteryBrand: true,
-      },
+      include: { batteryBrand: true },
     });
 
-    // openingStock comes from BatteryItem.openingStock
-    // inward qty = sum of BatteryPurchaseItem.qty where status = "Inward"
     const purchaseItems = await prisma.batteryPurchaseItem.findMany({
-      where: { status: "Inward" },
+      where: { status: "Inward", franchiseId },
       select: { batteryItemId: true, qty: true },
     });
 
@@ -753,8 +760,6 @@ export const getBatteryStockInventory = async (req: Request, res: Response) => {
     const data = items.map((item) => {
       const inwardQty = inwardMap.get(item.id) || 0;
       const opStock = Number(item.openingStock || 0);
-      const currentStock = opStock + inwardQty;
-
       return {
         id: item.id,
         itemName: item.batteryName,
@@ -767,7 +772,7 @@ export const getBatteryStockInventory = async (req: Request, res: Response) => {
         mrp: Number(item.mrp || 0),
         opStock,
         inwardQty,
-        currentStock,
+        currentStock: opStock + inwardQty,
         unit: item.unit || "PCS",
         brand: item.batteryBrand?.brandName || "",
         status: item.status,
@@ -777,48 +782,32 @@ export const getBatteryStockInventory = async (req: Request, res: Response) => {
     return res.json({ success: true, data });
   } catch (error) {
     console.error("BATTERY STOCK INVENTORY ERROR:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch battery stock inventory",
-    });
+    return sendError(res, 500, "Failed to fetch battery stock inventory");
   }
 };
 
-// ================= BATTERY STOCK HISTORY (single item) =================
+// ================= BATTERY STOCK HISTORY =================
 export const getBatteryStockHistory = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
 
-    const item = await prisma.batteryItem.findUnique({
-      where: { id },
+    const item = await prisma.batteryItem.findFirst({
+      where: { id, franchiseId },
       include: { batteryBrand: true },
     });
-
-    if (!item) {
-      return res.status(404).json({
-        success: false,
-        message: "Battery item not found",
-      });
-    }
+    if (!item) return sendError(res, 404, "Battery item not found");
 
     const purchaseItems = await prisma.batteryPurchaseItem.findMany({
-      where: {
-        batteryItemId: id,
-        status: "Inward",
-      },
+      where: { batteryItemId: id, status: "Inward", franchiseId },
       include: {
-        purchase: {
-          include: {
-            account: { select: { accountName: true } },
-          },
-        },
+        purchase: { include: { account: { select: { accountName: true } } } },
       },
-      orderBy: { updatedAt: "asc" }, // ✅ oldest first
+      orderBy: { updatedAt: "asc" },
     });
 
     const history: any[] = [];
-
-    // Opening Stock FIRST (top row)
     if (Number(item.openingStock || 0) > 0) {
       history.push({
         date: item.createdAt,
@@ -832,7 +821,6 @@ export const getBatteryStockHistory = async (req: Request, res: Response) => {
       });
     }
 
-    // Then purchase inwards in ascending date order
     purchaseItems.forEach((pi) => {
       history.push({
         date: pi.grnRecordDate || pi.grnDate || pi.updatedAt,
@@ -856,9 +844,6 @@ export const getBatteryStockHistory = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("BATTERY STOCK HISTORY ERROR:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch battery stock history",
-    });
+    return sendError(res, 500, "Failed to fetch battery stock history");
   }
 };

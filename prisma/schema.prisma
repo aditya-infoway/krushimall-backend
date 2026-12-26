@@ -70,6 +70,7 @@ model Company {
   orders                Order[]
   batteryPurchases BatteryPurchase[]
   tyrePurchases TyrePurchase[]
+  franchises Franchise[]
 }
 
 model FinancialYear {
@@ -577,6 +578,10 @@ model Account {
 
   finances Finance[]
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@index([franchiseId])
   @@index([createdById])
   @@index([teamLeadId])
 }
@@ -734,6 +739,10 @@ model ProfilePrefix {
   prefix    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+  @@index([franchiseId])
 }
 
 model Purchase {
@@ -1399,8 +1408,13 @@ model CashPayment {
   branchId Int?
   branch   Branch? @relation("CashPaymentBranch", fields: [branchId], references: [id])
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([franchiseId])
 }
 
 model BankPayment {
@@ -1462,8 +1476,12 @@ model BankPayment {
   branchId Int?
   branch   Branch?   @relation("BankPaymentBranch", fields: [branchId], references: [id])
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@index([franchiseId])
 }
 
 model Contra {
@@ -2855,6 +2873,10 @@ model EquipmentVariant {
   vendorAdminId Int?
   vendorAdmin   VendorAdmin? @relation(fields: [vendorAdminId], references: [id], onDelete: Cascade)
 
+
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
   createdById Int?
   createdBy   String?
   createdType String?
@@ -3082,7 +3104,7 @@ model EquipmentVariant {
   additionalImage5  String?
   brochure          String?
 
-
+   @@index([franchiseId])
    @@index([vendorAdminId])
 }
 
@@ -3149,6 +3171,11 @@ model ImplementCategory {
   implementTestDrives   ImplementTestDrive[]
   variantMasters        ImplementVariantMaster[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, categoryName])
+  @@index([franchiseId])
   @@unique([vendorId, categoryName])
   @@index([vendorId])
 }
@@ -3172,6 +3199,11 @@ model ImplementBrand {
   implementTestDrives   ImplementTestDrive[]
   variantMasters        ImplementVariantMaster[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, categoryId, brandName])
+  @@index([franchiseId])
   @@unique([vendorId, categoryId, brandName])
   @@index([vendorId])
 }
@@ -3196,6 +3228,11 @@ model ImplementModel {
   implementTestDrives   ImplementTestDrive[]
   variantMasters        ImplementVariantMaster[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, brandId, modelName])
+  @@index([franchiseId])
   @@unique([vendorId, brandId, modelName])
   @@index([vendorId])
 }
@@ -3232,6 +3269,11 @@ model ImplementVariant {
   implementTestDrives  ImplementTestDrive[]
   variant              ImplementVariantMaster? @relation(fields: [variantId], references: [id])
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, modelId, variantName])
+  @@index([franchiseId])
   @@unique([vendorId, modelId, variantName])
   @@index([vendorId])
 }
@@ -3255,6 +3297,11 @@ model ImplementVariantMaster {
   model    ImplementModel    @relation(fields: [modelId], references: [id])
   implementVariants ImplementVariant[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, variantCode])
+  @@index([franchiseId])
   @@unique([vendorId, variantCode])
   @@index([vendorId])
   @@index([categoryId])
@@ -3284,6 +3331,11 @@ model ImplementColour {
   implementLeads       ImplementLead[]
   implementTestDrives  ImplementTestDrive[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, variantId, colourName])
+  @@index([franchiseId])
   @@unique([vendorId, variantId, colourName])
   @@index([vendorId])
 }
@@ -3316,6 +3368,14 @@ model Implement {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+
+  @@unique([franchiseId, itemCode])
+  @@unique([franchiseId, itemName])
+  @@index([franchiseId])
   @@unique([vendorId, itemCode])
   @@unique([vendorId, itemName])
   @@index([vendorId])
@@ -3762,6 +3822,11 @@ model BatteryPurchase {
 
   cashPayments CashPayment[]
   bankPayments BankPayment[]
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@index([franchiseId])
 }
 
 model BatteryPurchaseItem {
@@ -3808,6 +3873,10 @@ model BatteryPurchaseItem {
   createdBy     String?
   createdType   String?
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+  
+  @@index([franchiseId])
   @@unique([purchaseId, serialNo])
   @@index([purchaseId])
 }
@@ -4032,9 +4101,31 @@ model Franchise {
 
   batteryBrands BatteryBrand[]
   batteryItems BatteryItem[]
-
+  batteryPurchases        BatteryPurchase[]
+  batteryPurchaseItems    BatteryPurchaseItem[]
 
   tyreBrands TyreBrand[]
   tyreItems  TyreItem[]
+
+  profilePrefixes        ProfilePrefix[]
+
+  cashPayments           CashPayment[]
+  bankPayments           BankPayment[]
+  accounts Account[]
+
+  implementCategories     ImplementCategory[]
+  implementBrands         ImplementBrand[]
+  implementModels         ImplementModel[]
+  implementVariants       ImplementVariant[]
+  implementVariantMasters ImplementVariantMaster[]
+  implementColours        ImplementColour[]
+  implements              Implement[]
+  equipmentVariants       EquipmentVariant[]
+
+  companyId Int?
+  company   Company? @relation(fields: [companyId], references: [id])
+
+
+  @@index([companyId])
 
 }
