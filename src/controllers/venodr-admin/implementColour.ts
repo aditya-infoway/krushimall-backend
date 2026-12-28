@@ -1,14 +1,19 @@
 import { Response } from "express";
 import prisma from "../../lib/prisma.js";
 import { VendorAuthedRequest } from "../../middleware/verifyVendorAdminToken.js";
-import { getVendorId, parseId, sendError, assertOwned } from "./utils.js";
+import {
+  parseId,
+  sendError,
+  ownerWhere,
+  ownerData,
+  assertOwnedByReq,
+} from "./utils.js";
 
 export const createImplementColour = async (
   req: VendorAuthedRequest,
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const categoryId = parseId(req.body.categoryId);
     const brandId = parseId(req.body.brandId);
     const modelId = parseId(req.body.modelId);
@@ -23,29 +28,33 @@ export const createImplementColour = async (
     if (!colourName) return sendError(res, 400, "colourName is required");
     if (!colourCode) return sendError(res, 400, "colourCode is required");
 
-    const category = await prisma.implementCategory.findUnique({
-      where: { id: categoryId },
+    const category = await prisma.implementCategory.findFirst({
+      where: { id: categoryId, ...ownerWhere(req) },
     });
-    if (!(await assertOwned(category, vendorId, res, "Category"))) return;
+    if (!(await assertOwnedByReq(category, req, res, "Category"))) return;
 
-    const brand = await prisma.implementBrand.findUnique({
-      where: { id: brandId },
+    const brand = await prisma.implementBrand.findFirst({
+      where: { id: brandId, ...ownerWhere(req) },
     });
-    if (!(await assertOwned(brand, vendorId, res, "Brand"))) return;
+    if (!(await assertOwnedByReq(brand, req, res, "Brand"))) return;
     if (brand!.categoryId !== categoryId)
       return sendError(res, 400, "Brand does not belong to this category");
 
-    const model = await prisma.implementModel.findUnique({
-      where: { id: modelId },
+    const model = await prisma.implementModel.findFirst({
+      where: { id: modelId, ...ownerWhere(req) },
     });
-    if (!(await assertOwned(model, vendorId, res, "Model"))) return;
+    if (!(await assertOwnedByReq(model, req, res, "Model"))) return;
     if (model!.brandId !== brandId || model!.categoryId !== categoryId)
-      return sendError(res, 400, "Model does not belong to this brand/category");
+      return sendError(
+        res,
+        400,
+        "Model does not belong to this brand/category",
+      );
 
-    const variant = await prisma.implementVariant.findUnique({
-      where: { id: variantId },
+    const variant = await prisma.implementVariant.findFirst({
+      where: { id: variantId, ...ownerWhere(req) },
     });
-    if (!(await assertOwned(variant, vendorId, res, "Variant"))) return;
+    if (!(await assertOwnedByReq(variant, req, res, "Variant"))) return;
     if (
       variant!.modelId !== modelId ||
       variant!.brandId !== brandId ||
@@ -58,14 +67,14 @@ export const createImplementColour = async (
       );
 
     const existing = await prisma.implementColour.findFirst({
-      where: { vendorId, variantId, colourName },
+      where: { ...ownerWhere(req), variantId, colourName },
     });
     if (existing)
       return sendError(res, 400, "Colour already exists in this variant");
 
     const colour = await prisma.implementColour.create({
       data: {
-        vendorId,
+        ...ownerData(req),
         categoryId,
         brandId,
         modelId,
@@ -93,7 +102,6 @@ export const getImplementColours = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const categoryId = req.query.categoryId
       ? parseId(req.query.categoryId)
       : null;
@@ -103,7 +111,7 @@ export const getImplementColours = async (
 
     const colours = await prisma.implementColour.findMany({
       where: {
-        vendorId,
+        ...ownerWhere(req),
         ...(categoryId ? { categoryId } : {}),
         ...(brandId ? { brandId } : {}),
         ...(modelId ? { modelId } : {}),
@@ -129,12 +137,11 @@ export const getActiveImplementColours = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const variantId = req.query.variantId ? parseId(req.query.variantId) : null;
 
     const colours = await prisma.implementColour.findMany({
       where: {
-        vendorId,
+        ...ownerWhere(req),
         status: "ACTIVE",
         ...(variantId ? { variantId } : {}),
       },
@@ -152,12 +159,11 @@ export const getImplementColourById = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, "Invalid id");
 
     const colour = await prisma.implementColour.findFirst({
-      where: { id, vendorId },
+      where: { id, ...ownerWhere(req) },
       include: {
         category: { select: { id: true, categoryName: true } },
         brand: { select: { id: true, brandName: true } },
@@ -178,14 +184,15 @@ export const updateImplementColour = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, "Invalid id");
 
     const existing = await prisma.implementColour.findFirst({
-      where: { id, vendorId },
+      where: { id, ...ownerWhere(req) },
     });
     if (!existing) return sendError(res, 404, "Implement Colour not found");
+    if (!(await assertOwnedByReq(existing, req, res, "Implement Colour")))
+      return;
 
     const data: any = {};
 
@@ -197,10 +204,10 @@ export const updateImplementColour = async (
     if (req.body.categoryId !== undefined) {
       const categoryId = parseId(req.body.categoryId);
       if (!categoryId) return sendError(res, 400, "Invalid categoryId");
-      const category = await prisma.implementCategory.findUnique({
-        where: { id: categoryId },
+      const category = await prisma.implementCategory.findFirst({
+        where: { id: categoryId, ...ownerWhere(req) },
       });
-      if (!(await assertOwned(category, vendorId, res, "Category"))) return;
+      if (!(await assertOwnedByReq(category, req, res, "Category"))) return;
       targetCategoryId = categoryId;
       data.categoryId = categoryId;
     }
@@ -208,10 +215,10 @@ export const updateImplementColour = async (
     if (req.body.brandId !== undefined) {
       const brandId = parseId(req.body.brandId);
       if (!brandId) return sendError(res, 400, "Invalid brandId");
-      const brand = await prisma.implementBrand.findUnique({
-        where: { id: brandId },
+      const brand = await prisma.implementBrand.findFirst({
+        where: { id: brandId, ...ownerWhere(req) },
       });
-      if (!(await assertOwned(brand, vendorId, res, "Brand"))) return;
+      if (!(await assertOwnedByReq(brand, req, res, "Brand"))) return;
       targetBrandId = brandId;
       data.brandId = brandId;
     }
@@ -219,10 +226,10 @@ export const updateImplementColour = async (
     if (req.body.modelId !== undefined) {
       const modelId = parseId(req.body.modelId);
       if (!modelId) return sendError(res, 400, "Invalid modelId");
-      const model = await prisma.implementModel.findUnique({
-        where: { id: modelId },
+      const model = await prisma.implementModel.findFirst({
+        where: { id: modelId, ...ownerWhere(req) },
       });
-      if (!(await assertOwned(model, vendorId, res, "Model"))) return;
+      if (!(await assertOwnedByReq(model, req, res, "Model"))) return;
       targetModelId = modelId;
       data.modelId = modelId;
     }
@@ -230,10 +237,10 @@ export const updateImplementColour = async (
     if (req.body.variantId !== undefined) {
       const variantId = parseId(req.body.variantId);
       if (!variantId) return sendError(res, 400, "Invalid variantId");
-      const variant = await prisma.implementVariant.findUnique({
-        where: { id: variantId },
+      const variant = await prisma.implementVariant.findFirst({
+        where: { id: variantId, ...ownerWhere(req) },
       });
-      if (!(await assertOwned(variant, vendorId, res, "Variant"))) return;
+      if (!(await assertOwnedByReq(variant, req, res, "Variant"))) return;
       targetVariantId = variantId;
       data.variantId = variantId;
     }
@@ -245,14 +252,14 @@ export const updateImplementColour = async (
       req.body.modelId !== undefined ||
       req.body.variantId !== undefined
     ) {
-      const brand = await prisma.implementBrand.findUnique({
-        where: { id: targetBrandId },
+      const brand = await prisma.implementBrand.findFirst({
+        where: { id: targetBrandId, ...ownerWhere(req) },
       });
       if (!brand || brand.categoryId !== targetCategoryId)
         return sendError(res, 400, "Brand does not belong to this category");
 
-      const model = await prisma.implementModel.findUnique({
-        where: { id: targetModelId },
+      const model = await prisma.implementModel.findFirst({
+        where: { id: targetModelId, ...ownerWhere(req) },
       });
       if (
         !model ||
@@ -265,8 +272,8 @@ export const updateImplementColour = async (
           "Model does not belong to this brand/category",
         );
 
-      const variant = await prisma.implementVariant.findUnique({
-        where: { id: targetVariantId },
+      const variant = await prisma.implementVariant.findFirst({
+        where: { id: targetVariantId, ...ownerWhere(req) },
       });
       if (
         !variant ||
@@ -286,7 +293,7 @@ export const updateImplementColour = async (
       if (!name) return sendError(res, 400, "colourName cannot be empty");
       const dup = await prisma.implementColour.findFirst({
         where: {
-          vendorId,
+          ...ownerWhere(req),
           variantId: targetVariantId,
           colourName: name,
           NOT: { id },
@@ -327,14 +334,15 @@ export const deleteImplementColour = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, "Invalid id");
 
     const existing = await prisma.implementColour.findFirst({
-      where: { id, vendorId },
+      where: { id, ...ownerWhere(req) },
     });
     if (!existing) return sendError(res, 404, "Implement Colour not found");
+    if (!(await assertOwnedByReq(existing, req, res, "Implement Colour")))
+      return;
 
     await prisma.implementColour.delete({ where: { id } });
     return res
