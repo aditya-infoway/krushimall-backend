@@ -2,6 +2,8 @@ import { Router } from "express";
 
 import * as EquipmentVariantController from "../../controllers/vendor/equipmentVariant.js";
 
+import * as EquipmentFilters from "../../controllers/equipmentFilters.js";
+
 import { verifyVendorToken } from "../../middleware/verifyVendorToken.js";
 
 import { upload } from "../../middleware/upload.js";
@@ -103,6 +105,8 @@ router.get(
   "/public",
   EquipmentVariantController.getPublicEquipmentVariants,
 );
+
+router.get("/public/filters", EquipmentFilters.getEquipmentFilters);
 
 // ============================================================
 // PUBLIC DETAIL

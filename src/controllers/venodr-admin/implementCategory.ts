@@ -1,29 +1,35 @@
 import { Response } from "express";
 import prisma from "../../lib/prisma.js";
 import { VendorAuthedRequest } from "../../middleware/verifyVendorAdminToken.js";
-import { getVendorId, parseId, sendError } from "./utils.js";
+import {
+  parseId,
+  sendError,
+  ownerWhere,
+  ownerData,
+  assertOwnedByReq,
+} from "./utils.js";
 
 export const createImplementCategory = async (
   req: VendorAuthedRequest,
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const categoryName = String(
       req.body.categoryName || req.body.name || "",
     ).trim();
-    if (!categoryName)
-      return sendError(res, 400, "categoryName is required");
+    if (!categoryName) return sendError(res, 400, "categoryName is required");
+
+    const owner = ownerWhere(req);
 
     const existing = await prisma.implementCategory.findFirst({
-      where: { vendorId, categoryName },
+      where: { ...owner, categoryName },
     });
     if (existing)
       return sendError(res, 400, "Implement Category already exists");
 
     const category = await prisma.implementCategory.create({
       data: {
-        vendorId,
+        ...ownerData(req),
         categoryName,
         status: req.body.status || "ACTIVE",
       },
@@ -40,9 +46,8 @@ export const getImplementCategories = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const categories = await prisma.implementCategory.findMany({
-      where: { vendorId },
+      where: ownerWhere(req),
       orderBy: { id: "desc" },
     });
     return res.status(200).json({ success: true, data: categories });
@@ -57,9 +62,8 @@ export const getActiveImplementCategories = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const categories = await prisma.implementCategory.findMany({
-      where: { vendorId, status: "ACTIVE" },
+      where: { ...ownerWhere(req), status: "ACTIVE" },
       orderBy: { categoryName: "asc" },
     });
     return res.status(200).json({ success: true, data: categories });
@@ -74,12 +78,11 @@ export const getImplementCategoryById = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, "Invalid id");
 
     const category = await prisma.implementCategory.findFirst({
-      where: { id, vendorId },
+      where: { id, ...ownerWhere(req) },
     });
     if (!category) return sendError(res, 404, "Implement Category not found");
     return res.status(200).json({ success: true, data: category });
@@ -94,27 +97,24 @@ export const updateImplementCategory = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, "Invalid id");
 
     const existing = await prisma.implementCategory.findFirst({
-      where: { id, vendorId },
+      where: { id, ...ownerWhere(req) },
     });
-    if (!existing) return sendError(res, 404, "Implement Category not found");
+    if (!(await assertOwnedByReq(existing, req, res, "Implement Category")))
+      return;
 
     const data: any = {};
     if (req.body.categoryName !== undefined || req.body.name !== undefined) {
-      const name = String(
-        req.body.categoryName ?? req.body.name ?? "",
-      ).trim();
+      const name = String(req.body.categoryName ?? req.body.name ?? "").trim();
       if (!name) return sendError(res, 400, "categoryName cannot be empty");
 
       const dup = await prisma.implementCategory.findFirst({
-        where: { vendorId, categoryName: name, NOT: { id } },
+        where: { ...ownerWhere(req), categoryName: name, NOT: { id } },
       });
-      if (dup)
-        return sendError(res, 400, "Implement Category already exists");
+      if (dup) return sendError(res, 400, "Implement Category already exists");
       data.categoryName = name;
     }
     if (req.body.status !== undefined) data.status = req.body.status;
@@ -135,14 +135,14 @@ export const deleteImplementCategory = async (
   res: Response,
 ) => {
   try {
-    const vendorId = getVendorId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, "Invalid id");
 
     const existing = await prisma.implementCategory.findFirst({
-      where: { id, vendorId },
+      where: { id, ...ownerWhere(req) },
     });
-    if (!existing) return sendError(res, 404, "Implement Category not found");
+    if (!(await assertOwnedByReq(existing, req, res, "Implement Category")))
+      return;
 
     await prisma.implementCategory.delete({ where: { id } });
     return res

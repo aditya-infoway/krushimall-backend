@@ -23,6 +23,9 @@ model Admin {
   password    String
   activeToken String?
   createdAt   DateTime @default(now())
+
+  franchises  Franchise[]
+
 }
 
 model Company {
@@ -62,9 +65,12 @@ model Company {
   vehicleStockTransfers VehicleStockTransfer[]
   accessoriesPurchases  AccessoriesPurchase[]
   sparePartsPurchases SparePartsPurchase[]
-   implementPurchases ImplementPurchase[]
-   implementLeads ImplementLead[]
+  implementPurchases ImplementPurchase[]
+  implementLeads ImplementLead[]
   orders                Order[]
+  batteryPurchases BatteryPurchase[]
+  tyrePurchases TyrePurchase[]
+  franchises Franchise[]
 }
 
 model FinancialYear {
@@ -90,7 +96,8 @@ model FinancialYear {
   implementPurchases ImplementPurchase[]
   implementLeads ImplementLead[]
   orders                Order[]
-
+  batteryPurchases BatteryPurchase[]
+  tyrePurchases TyrePurchase[]
   @@unique([companyId, financialYear])
 }
 
@@ -450,6 +457,9 @@ model WebsiteVariant {
   isUpcoming                Boolean          @default(false)
   enquiryCount              Int              @default(0)
   wishlistedBy              Wishlist[]
+
+  vendorRequests VendorWebsiteVariant[] @relation("MasterVendorRequests")
+
     @@index([vendorAdminId])
       @@index([clonedFromId])
 }
@@ -547,6 +557,12 @@ model Account {
   implementLeadCustomers ImplementLead[] @relation("ImplementLeadCustomer")
   implementLeadAccounts  ImplementLead[] @relation("ImplementLeadAccount")
   vehicleStockTransfers VehicleStockTransfer[]
+  batteryPurchases     BatteryPurchase[] @relation("BatteryPurchaseAccount")
+  batteryPurchaseCash  BatteryPurchase[] @relation("BatteryPurchaseCash")
+  batteryPurchaseBank  BatteryPurchase[] @relation("BatteryPurchaseBank")
+  tyrePurchases        TyrePurchase[] @relation("TyrePurchaseAccount")
+  tyrePurchasesCash    TyrePurchase[] @relation("TyrePurchaseCash")
+  tyrePurchasesBank    TyrePurchase[] @relation("TyrePurchaseBank")
 
   createdType String?
   createdBy   String?
@@ -562,6 +578,10 @@ model Account {
 
   finances Finance[]
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@index([franchiseId])
   @@index([createdById])
   @@index([teamLeadId])
 }
@@ -680,6 +700,9 @@ model Employee {
   sparePartsPurchases      SparePartsPurchase[]  
   implementPurchases     ImplementPurchase[]
   implementPurchaseItems ImplementPurchaseItem[] @relation("ImplementPurchaseItemEmployee")
+
+  batteryPurchases BatteryPurchase[]
+  tyrePurchases TyrePurchase[]
 }
 
 model Tractor {
@@ -716,6 +739,10 @@ model ProfilePrefix {
   prefix    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+  @@index([franchiseId])
 }
 
 model Purchase {
@@ -1357,6 +1384,12 @@ model CashPayment {
   sparePartsPurchaseId Int?
   sparePartsPurchase   SparePartsPurchase? @relation(fields: [sparePartsPurchaseId], references: [id])
 
+  batteryPurchaseId Int?
+  batteryPurchase   BatteryPurchase? @relation(fields: [batteryPurchaseId], references: [id])
+
+  tyrePurchaseId Int?
+  tyrePurchase   TyrePurchase? @relation(fields: [tyrePurchaseId], references: [id])
+ 
   implementPurchaseId Int?
   implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
   leadId Int?
@@ -1375,8 +1408,13 @@ model CashPayment {
   branchId Int?
   branch   Branch? @relation("CashPaymentBranch", fields: [branchId], references: [id])
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([franchiseId])
 }
 
 model BankPayment {
@@ -1408,6 +1446,13 @@ model BankPayment {
   sparePartsPurchaseId Int?
   sparePartsPurchase   SparePartsPurchase? @relation(fields: [sparePartsPurchaseId], references: [id])
 
+  batteryPurchaseId Int?
+  batteryPurchase   BatteryPurchase? @relation(fields: [batteryPurchaseId], references: [id])
+
+  tyrePurchaseId Int?
+  tyrePurchase   TyrePurchase? @relation(fields: [tyrePurchaseId], references: [id])
+
+
   implementPurchaseId Int?
   implementPurchase   ImplementPurchase? @relation(fields: [implementPurchaseId], references: [id])
   leadId Int?
@@ -1431,8 +1476,12 @@ model BankPayment {
   branchId Int?
   branch   Branch?   @relation("BankPaymentBranch", fields: [branchId], references: [id])
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@index([franchiseId])
 }
 
 model Contra {
@@ -2035,6 +2084,9 @@ model WebVendor {
   coupons Coupon[]
  
   usedWebsiteVariants UsedWebsiteVariant[]
+
+  vendorWebsiteVariants VendorWebsiteVariant[]
+
 }
 
 model WebsiteEnquiry {
@@ -2459,6 +2511,8 @@ model VendorAdmin {
   implementColours        ImplementColour[]
   implements              Implement[]
   equipmentVariants EquipmentVariant[]
+
+  vendorWebsiteVariants VendorWebsiteVariant[] @relation("VendorAdminWebsiteRequests")
 }
 
 model VendorBrand {
@@ -2819,6 +2873,10 @@ model EquipmentVariant {
   vendorAdminId Int?
   vendorAdmin   VendorAdmin? @relation(fields: [vendorAdminId], references: [id], onDelete: Cascade)
 
+
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
   createdById Int?
   createdBy   String?
   createdType String?
@@ -3046,7 +3104,7 @@ model EquipmentVariant {
   additionalImage5  String?
   brochure          String?
 
-
+   @@index([franchiseId])
    @@index([vendorAdminId])
 }
 
@@ -3113,6 +3171,11 @@ model ImplementCategory {
   implementTestDrives   ImplementTestDrive[]
   variantMasters        ImplementVariantMaster[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, categoryName])
+  @@index([franchiseId])
   @@unique([vendorId, categoryName])
   @@index([vendorId])
 }
@@ -3136,6 +3199,11 @@ model ImplementBrand {
   implementTestDrives   ImplementTestDrive[]
   variantMasters        ImplementVariantMaster[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, categoryId, brandName])
+  @@index([franchiseId])
   @@unique([vendorId, categoryId, brandName])
   @@index([vendorId])
 }
@@ -3160,6 +3228,11 @@ model ImplementModel {
   implementTestDrives   ImplementTestDrive[]
   variantMasters        ImplementVariantMaster[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, brandId, modelName])
+  @@index([franchiseId])
   @@unique([vendorId, brandId, modelName])
   @@index([vendorId])
 }
@@ -3196,6 +3269,11 @@ model ImplementVariant {
   implementTestDrives  ImplementTestDrive[]
   variant              ImplementVariantMaster? @relation(fields: [variantId], references: [id])
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, modelId, variantName])
+  @@index([franchiseId])
   @@unique([vendorId, modelId, variantName])
   @@index([vendorId])
 }
@@ -3219,6 +3297,11 @@ model ImplementVariantMaster {
   model    ImplementModel    @relation(fields: [modelId], references: [id])
   implementVariants ImplementVariant[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, variantCode])
+  @@index([franchiseId])
   @@unique([vendorId, variantCode])
   @@index([vendorId])
   @@index([categoryId])
@@ -3248,6 +3331,11 @@ model ImplementColour {
   implementLeads       ImplementLead[]
   implementTestDrives  ImplementTestDrive[]
 
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+  @@unique([franchiseId, variantId, colourName])
+  @@index([franchiseId])
   @@unique([vendorId, variantId, colourName])
   @@index([vendorId])
 }
@@ -3280,6 +3368,14 @@ model Implement {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+
+  franchiseId  Int?
+  franchise    Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+
+
+  @@unique([franchiseId, itemCode])
+  @@unique([franchiseId, itemName])
+  @@index([franchiseId])
   @@unique([vendorId, itemCode])
   @@unique([vendorId, itemName])
   @@index([vendorId])
@@ -3542,4 +3638,494 @@ model ContactMessage {
   @@index([webUserId])
   @@index([status])
   @@index([createdAt])
+}
+
+
+
+model VendorWebsiteVariant {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  status      String  @default("INACTIVE") // INACTIVE = pending (hidden), ACTIVE = live on website
+  isCompleted Boolean @default(false)
+
+  // who submitted
+  vendorId Int
+  vendor   WebVendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  // which VendorAdmin master was picked (source of pre-fill)
+  masterWebsiteVariantId Int
+  masterWebsiteVariant   WebsiteVariant @relation("MasterVendorRequests", fields: [masterWebsiteVariantId], references: [id], onDelete: Cascade)
+
+  // routed to approving VendorAdmin
+  vendorAdminId Int?
+  vendorAdmin   VendorAdmin? @relation("VendorAdminWebsiteRequests", fields: [vendorAdminId], references: [id])
+
+  // everything vendor changed/added on top of the master (any field name is allowed here)
+  overrides Json @default("{}")
+
+  // ---- promoted columns: copied from `overrides` so the website can filter/sort ----
+  productName     String?
+  variantCode     String?
+  exShowroomPrice Float?
+  onRoadPrice     Float?
+  offerPrice      Float?
+  horsePower      Int?
+  fuelType        String?
+  driveType       String?
+  stockStatus     String?
+  state           String?
+  city            String?
+  isUpcoming      Boolean @default(false)
+  enquiryCount    Int     @default(0)
+
+  createdById Int?
+  createdBy   String?
+  createdType String? // "VENDOR"
+
+  @@index([vendorId])
+  @@index([vendorAdminId])
+  @@index([masterWebsiteVariantId])
+  @@index([status])
+  @@index([isUpcoming])
+}
+
+
+
+model BatteryBrand {
+  id        Int      @id @default(autoincrement())
+  brandName String
+  status    String   @default("ACTIVE")
+  image        String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+   franchiseId Int?
+   franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  batteryItems BatteryItem[] 
+
+  @@unique([franchiseId, brandName])
+
+  @@index([status])
+}
+
+
+model BatteryItem {
+  id                Int      @id @default(autoincrement())
+  batteryName       String
+  itemCode          String
+  shortName         String?
+
+  franchiseId       Int?
+  franchise         Franchise? @relation(fields: [franchiseId], references: [id])
+
+  // Basic Info
+  brandId           Int
+  batteryBrand      BatteryBrand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  batteryModel      String?
+  applicationType   String
+
+  // Technical Specs
+  batteryType       String
+  technology        String
+  voltage           String
+  capacityAh        Float?
+  cca               Int?
+  terminalPosition  String?
+
+  // Tax & Pricing
+  hsnCode           String?
+  unit              String
+  taxSlab           Float    @default(0)
+  purchasePrice     Float    @default(0)
+  salesPrice        Float    @default(0)
+  mrp               Float    @default(0)
+
+  // Inventory & Warranty
+  openingStock      Int      @default(0)
+  minimumStock      Int      @default(0)
+  barCode           String?
+  warrantyMonths    Int?
+  proRataMonths     Int?
+  vehicleVariant    String?
+
+  status            String   @default("ACTIVE")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([franchiseId, itemCode])
+  @@index([itemCode])
+  @@index([brandId])
+  @@index([status])
+}
+
+
+model BatteryPurchase {
+  id               Int      @id @default(autoincrement())
+  companyId        Int?
+  financialYearId  Int?
+  createdById      Int?
+  createdBy        String?
+  createdType      String?
+
+  employee         Employee?      @relation(fields: [createdById], references: [id])
+  company          Company?       @relation(fields: [companyId], references: [id])
+  financialYear    FinancialYear? @relation(fields: [financialYearId], references: [id])
+
+  billNo           String   @unique
+  accountId        Int?
+  account          Account? @relation("BatteryPurchaseAccount", fields: [accountId], references: [id])
+
+  cashAccountId    Int?
+  cashAccount      Account? @relation("BatteryPurchaseCash", fields: [cashAccountId], references: [id])
+
+  bankAccountId    Int?
+  bankAccount      Account? @relation("BatteryPurchaseBank", fields: [bankAccountId], references: [id])
+
+  purchaseDate     DateTime?
+  purchaseBillNo   String?
+  purchaseLocation String?
+  dueDate          DateTime?
+  terms            String?
+  narration        String?
+
+  freightCharge    Float @default(0)
+  insurance        Float @default(0)
+  otherCharge      Float @default(0)
+  roundAmount      Float @default(0)
+
+  totalQty         Int   @default(0)
+  totalAmount      Float @default(0)
+  grandTotal       Float @default(0)
+  cgst             Float @default(0)
+  sgst             Float @default(0)
+  igst             Float @default(0)
+
+  paymentMode      String?
+  chequeNo         String?
+  chequeDate       DateTime?
+  clearDate        DateTime?
+  bankNarration    String?
+
+  transporterName  String?
+  mobileNumber     String?
+  vehicleNumber    String?
+  driverName       String?
+
+  status           String   @default("NOT_VERIFY")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  items            BatteryPurchaseItem[]
+
+  cashPayments CashPayment[]
+  bankPayments BankPayment[]
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@index([franchiseId])
+}
+
+model BatteryPurchaseItem {
+  id               Int      @id @default(autoincrement())
+  purchaseId       Int
+  purchase         BatteryPurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  batteryItemId    Int?
+  itemName         String
+  itemCode         String
+  shortName        String?
+  hsnCode          String?
+  taxSlab          String?
+
+  batteryType      String?
+  technology       String?
+  voltage          String?
+  capacityAh       Float?
+  cca              Int?
+  terminalPosition String?
+
+  warrantyMonths   Int?
+  proRataMonths    Int?
+
+  qty              Int
+  ratePer          Float
+  gstPercent       Float
+  amount           Float
+
+  // Manual serial entered by user; unique inside this purchase
+  serialNo         String?
+
+  // Inward / GRN
+  location         String?
+  grnNumber        String?
+  grnDate          DateTime?
+  grnRecordDate    DateTime?
+
+  status           String   @default("Pending")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  createdById   Int?
+  createdBy     String?
+  createdType   String?
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+  
+  @@index([franchiseId])
+  @@unique([purchaseId, serialNo])
+  @@index([purchaseId])
+}
+
+
+model TyreBrand {
+  id        Int      @id @default(autoincrement())
+  brandName   String
+  status    String   @default("ACTIVE")
+  image     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Restrict)
+
+  tyreItems TyreItem[]
+
+  @@unique([franchiseId, brandName])
+  @@index([status])
+}
+
+
+
+model TyreItem {
+  id                Int      @id @default(autoincrement())
+  tyreName          String
+  itemCode    String
+  shortName         String?
+
+  // Basic Info
+  brandId           Int
+  tyreBrand         TyreBrand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  tyreModel         String?
+  applicationType   String?
+
+  // Technical Specs
+  tyreType          String?   // Tube Type (TT) / Tubeless (TL) / Solid Tyre / Run Flat Tyre
+  construction      String?   // Radial / Bias / Cross Ply / Bias Belted / Solid
+  tyreSize          String?
+  tyreWidth         String?
+  aspectRatio       String?
+  rimDiameter       String?
+  plyRating         String?   // 4 PR, 6 PR ... Custom
+  loadIndex         String?
+  speedRating       String?
+  tyrePosition      String?   // Front / Rear / Steer Axle / Drive Axle / Trailer Axle / All Position
+  treadPattern      String?   // Rib / Lug / Block / Mix Lug / Agricultural R1..R4 / Other
+  vehicleVariant    String?
+
+  // Tax & Pricing
+  hsnCode           String?
+  unit              String    @default("PCS")
+  taxSlab           Float     @default(0)
+  uomGroup          String?   // List of Group
+  purchasePrice     Float     @default(0)
+  salesPrice        Float     @default(0)
+  mrp               Float     @default(0)
+
+  // Inventory & Warranty
+  openingStock      Int       @default(0)
+  minimumStock      Int       @default(0)
+  barCode           String?
+  warrantyMonths    Int?
+  warrantyKm        Int?
+  serialTracking    String?   // e.g. "Yes" / "No"
+  description       String?
+
+  status            String    @default("ACTIVE")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Restrict)
+
+  @@unique([franchiseId, itemCode])
+  @@index([franchiseId])
+  @@index([brandId])
+  @@index([status])
+}
+
+
+model TyrePurchase {
+  id               Int      @id @default(autoincrement())
+  companyId        Int?
+  financialYearId  Int?
+  createdById      Int?
+  createdBy        String?
+  createdType      String?
+
+  employee         Employee?      @relation(fields: [createdById], references: [id])
+  company          Company?       @relation(fields: [companyId], references: [id])
+  financialYear    FinancialYear? @relation(fields: [financialYearId], references: [id])
+
+  billNo           String   @unique
+  accountId        Int?
+  account          Account? @relation("TyrePurchaseAccount", fields: [accountId], references: [id])
+
+  cashAccountId    Int?
+  cashAccount      Account? @relation("TyrePurchaseCash", fields: [cashAccountId], references: [id])
+
+  bankAccountId    Int?
+  bankAccount      Account? @relation("TyrePurchaseBank", fields: [bankAccountId], references: [id])
+
+  purchaseDate     DateTime?
+  purchaseBillNo   String?
+  purchaseLocation String?
+  dueDate          DateTime?
+  terms            String?
+  narration        String?
+
+  freightCharge    Float @default(0)
+  insurance        Float @default(0)
+  otherCharge      Float @default(0)
+  roundAmount      Float @default(0)
+
+  totalQty         Int   @default(0)
+  totalAmount      Float @default(0)
+  grandTotal       Float @default(0)
+  cgst             Float @default(0)
+  sgst             Float @default(0)
+  igst             Float @default(0)
+
+  paymentMode      String?
+  chequeNo         String?
+  chequeDate       DateTime?
+  clearDate        DateTime?
+  bankNarration    String?
+
+  transporterName  String?
+  mobileNumber     String?
+  vehicleNumber    String?
+  driverName       String?
+
+  status           String   @default("NOT_VERIFY")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  items            TyrePurchaseItem[]
+
+  cashPayments CashPayment[]
+  bankPayments BankPayment[]
+}
+
+model TyrePurchaseItem {
+  id               Int      @id @default(autoincrement())
+  purchaseId       Int
+  purchase         TyrePurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  tyreItemId       Int?
+  itemName         String
+  itemCode         String
+  shortName        String?
+  hsnCode          String?
+  taxSlab          String?
+
+  tyreType         String?
+  construction     String?
+  tyreSize         String?
+  tyreWidth        String?
+  aspectRatio      String?
+  rimDiameter      String?
+  plyRating        String?
+  loadIndex        String?
+  speedRating      String?
+  tyrePosition     String?
+  treadPattern     String?
+  vehicleVariant   String?
+
+  warrantyMonths   Int?
+  warrantyKm       Int?
+
+  qty              Int
+  ratePer          Float
+  gstPercent       Float
+  amount           Float
+
+  serialNo         String?
+
+  location         String?
+  grnNumber        String?
+  grnDate          DateTime?
+  grnRecordDate    DateTime?
+
+  status           String   @default("Pending")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  createdById   Int?
+  createdBy     String?
+  createdType   String?
+
+  @@unique([purchaseId, serialNo])
+  @@index([purchaseId])
+}
+
+
+
+model Franchise {
+  id              Int      @id @default(autoincrement())
+  franchiseCode   String?  @unique
+  name            String
+  ownerName       String
+  email           String   @unique
+  password        String
+  mobile          String
+  alternateMobile String?
+  gstNumber       String?
+  panNumber       String?
+  country         String   @default("India")
+  state           String?
+  district        String?
+  city            String?
+  pincode         String?
+  address         String?
+  isActive        Boolean  @default(true)
+  createdById     Int?
+  createdBy       Admin?   @relation(fields: [createdById], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+
+  batteryBrands BatteryBrand[]
+  batteryItems BatteryItem[]
+  batteryPurchases        BatteryPurchase[]
+  batteryPurchaseItems    BatteryPurchaseItem[]
+
+  tyreBrands TyreBrand[]
+  tyreItems  TyreItem[]
+
+  profilePrefixes        ProfilePrefix[]
+
+  cashPayments           CashPayment[]
+  bankPayments           BankPayment[]
+  accounts Account[]
+
+  implementCategories     ImplementCategory[]
+  implementBrands         ImplementBrand[]
+  implementModels         ImplementModel[]
+  implementVariants       ImplementVariant[]
+  implementVariantMasters ImplementVariantMaster[]
+  implementColours        ImplementColour[]
+  implements              Implement[]
+  equipmentVariants       EquipmentVariant[]
+
+  companyId Int?
+  company   Company? @relation(fields: [companyId], references: [id])
+
+
+  @@index([companyId])
+
 }

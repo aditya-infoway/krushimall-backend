@@ -179,3 +179,34 @@ export const getActiveCategories = async (req: Request, res: Response) => {
     });
   }
 };
+
+// Website: SuperAdmin + vendor admin categories, no duplicate names
+export const getPublicCategories = async (req: Request, res: Response) => {
+  try {
+    const categories = await prisma.category.findMany({
+      where: { status: "ACTIVE" },
+      orderBy: { id: "desc" },
+    });
+
+    // SuperAdmin (vendorId = null) first, so its copy wins when a name repeats
+    categories.sort(
+      (a, b) => Number(a.vendorId !== null) - Number(b.vendorId !== null),
+    );
+
+    const seen = new Set<string>();
+    const unique = categories.filter((c) => {
+      const key = c.categoryName.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    return res.status(200).json({ success: true, data: unique });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch categories",
+    });
+  }
+};

@@ -301,7 +301,7 @@ export const verifyOTP = async (req: Request, res: Response) => {
         data: {
           isVerified: true,
           verifiedAt: new Date(),
-          otp: null, 
+          otp: null,
           otpExpiry: null,
         },
       });

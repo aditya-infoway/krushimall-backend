@@ -57,11 +57,7 @@ router.post(
 // ============================================================
 // LIST
 // ============================================================
-router.get(
-  "/",
-  verifyToken,
-  EquipmentVariantController.getEquipmentVariants,
-);
+router.get("/", verifyToken, EquipmentVariantController.getEquipmentVariants);
 
 // ============================================================
 // BULK DELETE
@@ -75,10 +71,8 @@ router.post(
 // ============================================================
 // PUBLIC LIST
 // ============================================================
-router.get(
-  "/public",
-  EquipmentVariantController.getEquipmentVariants,
-);
+router.get("/public", EquipmentVariantController.getEquipmentVariants);
+
 // ============================================================
 // IMPORT (Excel)
 // ============================================================
@@ -93,6 +87,9 @@ router.post(
   verifyToken,
   EquipmentVariantController.importEquipmentVariants,
 );
+
+
+
 // ============================================================
 // GET BY ID
 // ============================================================
