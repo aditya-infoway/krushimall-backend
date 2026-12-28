@@ -55,11 +55,9 @@ export const createFranchise = async (req: Request, res: Response) => {
     const data = buildData(body);
 
     if (REQUIRED.some((key) => !data[key]) || !body.password) {
-      return res
-        .status(400)
-        .json({
-          message: "Name, owner name, email, mobile and password are required",
-        });
+      return res.status(400).json({
+        message: "Name, owner name, email, mobile and password are required",
+      });
     }
     const invalid = validate(data, body.password);
     if (invalid) return res.status(400).json({ message: invalid });
@@ -135,13 +133,16 @@ export const updateFranchise = async (req: Request, res: Response) => {
     const data = buildData(body);
 
     if (REQUIRED.some((key) => data[key] === null)) {
-      return res.status(400).json({ message: "Required fields cannot be empty" });
+      return res
+        .status(400)
+        .json({ message: "Required fields cannot be empty" });
     }
     const invalid = validate(data, body.password);
     if (invalid) return res.status(400).json({ message: invalid });
 
     // blank password = keep the old one
-    if (body.password) data.password = await bcrypt.hash(String(body.password), 10);
+    if (body.password)
+      data.password = await bcrypt.hash(String(body.password), 10);
 
     // ← ADD THIS: allow status update from the edit form
     if (typeof body.isActive === "boolean") {
@@ -152,7 +153,10 @@ export const updateFranchise = async (req: Request, res: Response) => {
       where: { id: Number(req.params.id) || 0 },
       data,
     });
-    return res.json({ message: "Franchise updated", data: withoutPassword(row) });
+    return res.json({
+      message: "Franchise updated",
+      data: withoutPassword(row),
+    });
   } catch (error) {
     return fail(res, error);
   }
@@ -171,6 +175,79 @@ export const updateFranchiseStatus = async (req: Request, res: Response) => {
       data: { isActive },
     });
     return res.json({ message: "Status updated", data: withoutPassword(row) });
+  } catch (error) {
+    return fail(res, error);
+  }
+};
+
+export const updateMyFranchise = async (req: Request, res: Response) => {
+  try {
+    const data = buildData(req.body ?? {});
+    delete data.email; // login ID, only superadmin changes it
+
+    if (REQUIRED.some((key) => data[key] === null))
+      return res
+        .status(400)
+        .json({ message: "Required fields cannot be empty" });
+    const invalid = validate(data);
+    if (invalid) return res.status(400).json({ message: invalid });
+
+    const row = await prisma.franchise.update({
+      where: { id: myId(req) },
+      data,
+    });
+    return res.json({ message: "Profile updated", data: withoutPassword(row) });
+  } catch (error) {
+    return fail(res, error);
+  }
+};
+
+// ---------- franchise's own profile ----------
+const PREFIX_FOR = ["BATTERY_PURCHASE", "TYRE_PURCHASE", "IMPLEMENT_PURCHASE"];
+const myId = (req: Request) => Number((req as any).franchise?.id) || 0;
+
+export const getMyFranchise = async (req: Request, res: Response) => {
+  try {
+    const row = await prisma.franchise.findUnique({ where: { id: myId(req) } });
+    if (!row) return res.status(404).json({ message: "Franchise not found" });
+    return res.json({ data: withoutPassword(row) });
+  } catch (error) {
+    return fail(res, error);
+  }
+};
+
+export const getPrefixes = async (req: Request, res: Response) => {
+  try {
+    const data = await prisma.profilePrefix.findMany({
+      where: { franchiseId: myId(req) },
+      orderBy: { prefixFor: "asc" },
+    });
+    return res.json({ data });
+  } catch (error) {
+    return fail(res, error);
+  }
+};
+
+export const savePrefix = async (req: Request, res: Response) => {
+  try {
+    const prefixFor = String(req.body.prefixFor || "");
+    const prefix = String(req.body.prefix || "")
+      .trim()
+      .toUpperCase();
+    const franchiseId = myId(req);
+
+    if (!franchiseId) return res.status(401).json({ message: "Unauthorized" });
+    if (!PREFIX_FOR.includes(prefixFor) || !/^[A-Z0-9-]{1,10}$/.test(prefix))
+      return res
+        .status(400)
+        .json({ message: "Select a type and enter a valid prefix" });
+
+    const data = await prisma.profilePrefix.upsert({
+      where: { prefixFor_franchiseId: { prefixFor, franchiseId } },
+      update: { prefix },
+      create: { prefixFor, prefix, franchiseId },
+    });
+    return res.json({ data });
   } catch (error) {
     return fail(res, error);
   }

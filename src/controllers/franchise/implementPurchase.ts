@@ -1,24 +1,18 @@
-// src/controllers/implementPurchase.ts
+// controllers/franchise/implementPurchase.ts
 import { Request, Response } from "express";
-import prisma from "../lib/prisma.js";
-import { generateImplementPurchaseBillNo } from "../utils/implementPurchase.js";
-import { generateCashPaymentVoucher } from "../utils/generateCashPaymentVoucher.js";
-import { generateBankPaymentVoucher } from "../utils/generateBankPaymentVoucher.js";
+import prisma from "../../lib/prisma.js";
+import { generateFranchiseImplementBillNo } from "../../utils/generateFranchiseImplementBillNo.js";
+import { generateCashPaymentVoucher } from "../../utils/generateCashPaymentVoucher.js";
+import { generateBankPaymentVoucher } from "../../utils/generateBankPaymentVoucher.js";
+import { getFranchiseId, sendError, parseId } from "./utils.js";
 
-// Roles jinki id Employee table mein NAHI hoti
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 
-const getCreatorInfo = (user: any) => {
-  const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-  const name = user?.employeeName || user?.name || "Admin";
-  const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role);
-
-  return {
-    role,
-    name,
-    createdById: isEmployee && user?.id ? Number(user.id) : null,
-  };
-};
+const getCreatorInfo = (user: any) => ({
+  role: "FRANCHISE",
+  name: user?.name || "Franchise",
+  createdById: null,
+});
 
 const isTractorOperated = (t?: string | null) => /tractor/i.test(t || "");
 const isSelfOperated = (t?: string | null) => /self/i.test(t || "");
@@ -42,13 +36,6 @@ const itemKey = (i: {
 }) =>
   `${i.implementId ?? ""}|${i.chassisNo ?? ""}|${i.engineNo ?? ""}|${i.serialNo ?? ""}`;
 
-// ─────────────────────────────────────────────────────────────
-// Items validate + normalize
-//  - operationType client se trust nahi karte, Implement master se lete hain
-//  - Self Operated   : chassisNo + engineNo + serialNo required
-//  - Tractor Operated: sirf serialNo required, chassis/engine hamesha null
-//  - Duplicate check: payload ke andar + DB me (excludePurchaseId = edit ke time)
-// ─────────────────────────────────────────────────────────────
 type NormalizedItem = {
   implementId: number;
   operationType: string | null;
@@ -75,22 +62,22 @@ type NormalizedItem = {
 
 const validateAndNormalizeItems = async (
   items: any[],
+  franchiseId: number,
   excludePurchaseId?: number,
 ): Promise<{ error?: string; items?: NormalizedItem[] }> => {
-  if (!Array.isArray(items) || items.length === 0) {
+  if (!Array.isArray(items) || items.length === 0)
     return { error: "Please add at least one item" };
-  }
 
-  if (items.some((i) => !Number(i.implementId))) {
+  if (items.some((i) => !Number(i.implementId)))
     return { error: "Every item must be selected from Implement master" };
-  }
 
   const implementIds = Array.from(
     new Set(items.map((i) => Number(i.implementId))),
   );
 
+  // Only implements belonging to this franchise
   const implementsDb = await prisma.implement.findMany({
-    where: { id: { in: implementIds } },
+    where: { id: { in: implementIds }, franchiseId },
     include: {
       category: { select: { categoryName: true } },
       brand: { select: { brandName: true } },
@@ -108,9 +95,10 @@ const validateAndNormalizeItems = async (
     const implementId = Number(raw.implementId);
     const master = implementMap.get(implementId);
 
-    if (!master) {
-      return { error: `Implement not found for item "${raw.item || ""}"` };
-    }
+    if (!master)
+      return {
+        error: `Implement not found for item "${raw.item || ""}"`,
+      };
 
     const opType = master.operationType as string | null;
     let chassisNo = clean(raw.chassisNo);
@@ -119,7 +107,6 @@ const validateAndNormalizeItems = async (
     const label = `${master.itemName} (${master.itemCode})`;
 
     if (isTractorOperated(opType)) {
-      // Tractor Operated: chassis & engine allowed nahi
       chassisNo = null;
       engineNo = null;
       if (!serialNo) return { error: `Serial No is required for ${label}` };
@@ -129,22 +116,20 @@ const validateAndNormalizeItems = async (
       if (!serialNo) return { error: `Serial No is required for ${label}` };
     }
 
-    // payload ke andar duplicate
     const keys: string[] = [];
     if (chassisNo) keys.push(`C:${chassisNo.toLowerCase()}`);
     if (engineNo) keys.push(`E:${engineNo.toLowerCase()}`);
     if (serialNo) keys.push(`S:${implementId}:${serialNo.toLowerCase()}`);
 
     for (const k of keys) {
-      if (seen.has(k)) {
+      if (seen.has(k))
         return {
           error: `Duplicate Chassis/Engine/Serial No in this bill for ${label}`,
         };
-      }
       seen.add(k);
     }
 
-    const qty = 1; // har unit ka apna chassis/engine/serial hota hai
+    const qty = 1;
     const purchaseRate = Number(raw.pPrice || 0);
     const gstPercent = Number(raw.gstPercent || 0);
 
@@ -173,10 +158,16 @@ const validateAndNormalizeItems = async (
     });
   }
 
-  // DB me duplicate check (dusre purchases ke saath)
-  const chassisList = normalized.map((i) => i.chassisNo).filter(Boolean) as string[];
-  const engineList = normalized.map((i) => i.engineNo).filter(Boolean) as string[];
-  const serialList = normalized.map((i) => i.serialNo).filter(Boolean) as string[];
+  // Duplicate check in DB, scoped to this franchise
+  const chassisList = normalized
+    .map((i) => i.chassisNo)
+    .filter(Boolean) as string[];
+  const engineList = normalized
+    .map((i) => i.engineNo)
+    .filter(Boolean) as string[];
+  const serialList = normalized
+    .map((i) => i.serialNo)
+    .filter(Boolean) as string[];
 
   const orConditions: any[] = [];
   if (chassisList.length) orConditions.push({ chassisNo: { in: chassisList } });
@@ -186,7 +177,10 @@ const validateAndNormalizeItems = async (
   if (orConditions.length) {
     const existing = await prisma.implementPurchaseItem.findMany({
       where: {
-        ...(excludePurchaseId ? { purchaseId: { not: excludePurchaseId } } : {}),
+        franchiseId,
+        ...(excludePurchaseId
+          ? { purchaseId: { not: excludePurchaseId } }
+          : {}),
         OR: orConditions,
       },
       select: {
@@ -199,21 +193,18 @@ const validateAndNormalizeItems = async (
 
     for (const n of normalized) {
       for (const e of existing) {
-        if (n.chassisNo && e.chassisNo === n.chassisNo) {
+        if (n.chassisNo && e.chassisNo === n.chassisNo)
           return { error: `Chassis No "${n.chassisNo}" already exists` };
-        }
-        if (n.engineNo && e.engineNo === n.engineNo) {
+        if (n.engineNo && e.engineNo === n.engineNo)
           return { error: `Engine No "${n.engineNo}" already exists` };
-        }
         if (
           n.serialNo &&
           e.serialNo === n.serialNo &&
           e.implementId === n.implementId
-        ) {
+        )
           return {
             error: `Serial No "${n.serialNo}" already exists for ${n.itemName}`,
           };
-        }
       }
     }
   }
@@ -226,6 +217,8 @@ const validateAndNormalizeItems = async (
 // ─────────────────────────────────────────────────────────────
 export const createImplementPurchase = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+
     const {
       companyId,
       financialYearId,
@@ -263,105 +256,66 @@ export const createImplementPurchase = async (req: Request, res: Response) => {
     } = req.body;
 
     const purchaseAmount = Number(grandTotal || 0);
+    if (purchaseAmount <= 0)
+      return sendError(res, 400, "Purchase amount must be greater than zero");
 
-    if (purchaseAmount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Purchase amount must be greater than zero",
-      });
-    }
-
-    // ITEMS VALIDATION (chassis / engine / serial rules)
-    const validated = await validateAndNormalizeItems(items);
-    if (validated.error || !validated.items) {
-      return res
-        .status(400)
-        .json({ success: false, message: validated.error });
-    }
+    const validated = await validateAndNormalizeItems(items, franchiseId);
+    if (validated.error || !validated.items)
+      return sendError(res, 400, validated.error || "Invalid items");
     const normalizedItems = validated.items;
     const totalQty = normalizedItems.reduce((s, i) => s + i.qty, 0);
 
-    // CASH BALANCE CHECK
+    // Party account must belong to this franchise
+    const party = await prisma.account.findFirst({
+      where: { id: Number(accountId), franchiseId },
+    });
+    if (!party) return sendError(res, 404, "Selected party account not found");
+
+    // Cash balance check
     if (terms?.toLowerCase() === "cash") {
-      if (!cashAccountId) {
-        return res.status(400).json({
-          success: false,
-          message: "Please select a cash account",
-        });
-      }
-
-      const cashAccount = await prisma.account.findUnique({
-        where: { id: Number(cashAccountId) },
-        select: {
-          id: true,
-          accountName: true,
-          closingBalance: true,
-          drCr: true,
-        },
+      if (!cashAccountId)
+        return sendError(res, 400, "Please select a cash account");
+      const cashAccount = await prisma.account.findFirst({
+        where: { id: Number(cashAccountId), franchiseId },
       });
-
-      if (!cashAccount) {
-        return res.status(404).json({
-          success: false,
-          message: "Selected cash account was not found",
-        });
-      }
-
+      if (!cashAccount)
+        return sendError(res, 404, "Selected cash account was not found");
       const availableBalance =
         cashAccount.drCr === "Dr" ? Number(cashAccount.closingBalance || 0) : 0;
-
-      if (availableBalance < purchaseAmount) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient balance in ${cashAccount.accountName}. Available balance: ₹${fmtINR(availableBalance)}, Purchase amount: ₹${fmtINR(purchaseAmount)}`,
-        });
-      }
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${cashAccount.accountName}. Available: ₹${fmtINR(availableBalance)}, Required: ₹${fmtINR(purchaseAmount)}`,
+        );
     }
 
-    // BANK BALANCE CHECK
+    // Bank balance check
     if (terms?.toLowerCase() === "bank") {
-      if (!bankAccountId) {
-        return res.status(400).json({
-          success: false,
-          message: "Please select a bank account",
-        });
-      }
-
-      const bankAccount = await prisma.account.findUnique({
-        where: { id: Number(bankAccountId) },
-        select: {
-          id: true,
-          accountName: true,
-          closingBalance: true,
-          drCr: true,
-        },
+      if (!bankAccountId)
+        return sendError(res, 400, "Please select a bank account");
+      const bankAccount = await prisma.account.findFirst({
+        where: { id: Number(bankAccountId), franchiseId },
       });
-
-      if (!bankAccount) {
-        return res.status(404).json({
-          success: false,
-          message: "Selected bank account was not found",
-        });
-      }
-
+      if (!bankAccount)
+        return sendError(res, 404, "Selected bank account was not found");
       const availableBalance =
         bankAccount.drCr === "Dr" ? Number(bankAccount.closingBalance || 0) : 0;
-
-      if (availableBalance < purchaseAmount) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient balance in ${bankAccount.accountName}. Available balance: ₹${fmtINR(availableBalance)}, Purchase amount: ₹${fmtINR(purchaseAmount)}`,
-        });
-      }
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${bankAccount.accountName}. Available: ₹${fmtINR(availableBalance)}, Required: ₹${fmtINR(purchaseAmount)}`,
+        );
     }
 
-    const billNo = await generateImplementPurchaseBillNo(
+    const billNo = await generateFranchiseImplementBillNo(
       Number(companyId),
       Number(financialYearId),
+      franchiseId,
     );
 
-    const user = (req as any).user;
-    const { role, name, createdById } = getCreatorInfo(user);
+    const { role, name, createdById } = getCreatorInfo((req as any).franchise);
 
     const purchase = await prisma.implementPurchase.create({
       data: {
@@ -397,104 +351,79 @@ export const createImplementPurchase = async (req: Request, res: Response) => {
         igst: Number(igst || 0),
         grandTotal: purchaseAmount,
         verifyStatus: verifyStatus || "not_verify",
-
         transportName: transportName || null,
         transportNo: transportNo || null,
         lrNo: lrNo || null,
         transportDate: transportDate ? new Date(transportDate) : null,
         transportCharge: Number(transportCharge || 0),
-
+        franchiseId,
         items: {
           create: normalizedItems.map((item) => ({
             ...item,
             status: "Pending",
+            franchiseId,
           })),
         },
       },
-      include: {
-        account: true,
-        items: true,
-      },
+      include: { account: true, items: true },
     });
 
-    // CREDIT
+    // Credit account update
     if (terms?.toLowerCase() === "credit" && accountId) {
-      const supplier = await prisma.account.findUnique({
-        where: { id: Number(accountId) },
-      });
-
-      if (supplier) {
-        const currentBalance = Number(supplier.closingBalance || 0);
-        let closingBalance = currentBalance;
-        let balanceType = supplier.drCr;
-
-        if (balanceType === "Cr") {
-          closingBalance += purchaseAmount;
-        } else {
-          if (currentBalance >= purchaseAmount) {
-            closingBalance -= purchaseAmount;
-          } else {
-            closingBalance = purchaseAmount - currentBalance;
-            balanceType = "Cr";
-          }
-        }
-
-        await prisma.account.update({
-          where: { id: Number(accountId) },
-          data: { closingBalance, drCr: balanceType },
-        });
+      const currentBalance = Number(party.closingBalance || 0);
+      let closingBalance = currentBalance;
+      let balanceType = party.drCr;
+      if (balanceType === "Cr") closingBalance += purchaseAmount;
+      else if (currentBalance >= purchaseAmount)
+        closingBalance -= purchaseAmount;
+      else {
+        closingBalance = purchaseAmount - currentBalance;
+        balanceType = "Cr";
       }
-    }
-
-    // CASH
-    else if (terms?.toLowerCase() === "cash" && cashAccountId) {
-      const cashAccount = await prisma.account.findUnique({
-        where: { id: Number(cashAccountId) },
+      await prisma.account.update({
+        where: { id: Number(accountId) },
+        data: { closingBalance, drCr: balanceType },
       });
-
-      if (cashAccount) {
-        const currentBalance = Number(cashAccount.closingBalance || 0);
+    } else if (terms?.toLowerCase() === "cash" && cashAccountId) {
+      const acct = await prisma.account.findFirst({
+        where: { id: Number(cashAccountId), franchiseId },
+      });
+      if (acct) {
         await prisma.account.update({
           where: { id: Number(cashAccountId) },
           data: {
-            closingBalance: currentBalance - purchaseAmount,
+            closingBalance: Number(acct.closingBalance || 0) - purchaseAmount,
             drCr: "Dr",
           },
         });
       }
-    }
-
-    // BANK
-    else if (terms?.toLowerCase() === "bank" && bankAccountId) {
-      const bankAccount = await prisma.account.findUnique({
-        where: { id: Number(bankAccountId) },
+    } else if (terms?.toLowerCase() === "bank" && bankAccountId) {
+      const acct = await prisma.account.findFirst({
+        where: { id: Number(bankAccountId), franchiseId },
       });
-
-      if (bankAccount) {
-        const currentBalance = Number(bankAccount.closingBalance || 0);
+      if (acct) {
         await prisma.account.update({
           where: { id: Number(bankAccountId) },
           data: {
-            closingBalance: currentBalance - purchaseAmount,
+            closingBalance: Number(acct.closingBalance || 0) - purchaseAmount,
             drCr: "Dr",
           },
         });
       }
     }
 
-    // CREATE CASH PAYMENT
+    // Cash payment voucher
     if (terms?.toLowerCase() === "cash" && cashAccountId) {
       const voucherNo = await generateCashPaymentVoucher(
         Number(companyId),
         Number(financialYearId),
       );
-
       await prisma.cashPayment.create({
         data: {
           companyId: Number(companyId),
           financialYearId: Number(financialYearId),
           voucherNo,
-          type: "IPCP", // Implement Purchase Cash Payment
+          type: "IPCP",
           date: purchase.purchaseDate ?? new Date(),
           cashAccountId: Number(cashAccountId),
           oppAccountId: Number(accountId),
@@ -502,23 +431,23 @@ export const createImplementPurchase = async (req: Request, res: Response) => {
           narration: narration || "",
           createdType: role,
           createdBy: name,
+          franchiseId,
         },
       });
     }
 
-    // CREATE BANK PAYMENT
+    // Bank payment voucher
     if (terms?.toLowerCase() === "bank" && bankAccountId) {
       const voucherNo = await generateBankPaymentVoucher(
         Number(companyId),
         Number(financialYearId),
       );
-
       await prisma.bankPayment.create({
         data: {
           companyId: Number(companyId),
           financialYearId: Number(financialYearId),
           voucherNo,
-          type: "IPBP", // Implement Purchase Bank Payment
+          type: "IPBP",
           date: purchase.purchaseDate ?? new Date(),
           bankAccountId: Number(bankAccountId),
           oppAccountId: Number(accountId),
@@ -530,6 +459,7 @@ export const createImplementPurchase = async (req: Request, res: Response) => {
           narration: bankNarration || narration || "",
           createdType: role,
           createdBy: name,
+          franchiseId,
         },
       });
     }
@@ -541,30 +471,20 @@ export const createImplementPurchase = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.log(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to create Implement Purchase",
-    });
+    return sendError(res, 500, "Failed to create Implement Purchase");
   }
 };
 
 // ─────────────────────────────────────────────────────────────
-// GET ALL
+// GET ALL (franchise-scoped)
 // ─────────────────────────────────────────────────────────────
 export const getImplementPurchases = async (req: Request, res: Response) => {
   try {
-    const user = (req as any).user;
-    const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-    const isAdmin = NON_EMPLOYEE_ROLES.includes(role);
-
-    const whereCondition = isAdmin ? {} : { createdById: Number(user.id) };
+    const franchiseId = getFranchiseId(req);
 
     const purchases = await prisma.implementPurchase.findMany({
-      where: whereCondition,
-      include: {
-        account: true,
-        items: true,
-      },
+      where: { franchiseId },
+      include: { account: true, items: true },
       orderBy: { id: "desc" },
     });
 
@@ -578,29 +498,24 @@ export const getImplementPurchases = async (req: Request, res: Response) => {
     return res.json({ success: true, data });
   } catch (error) {
     console.log(error);
-    return res.status(500).json({ success: false });
+    return sendError(res, 500, "Failed to fetch implement purchases");
   }
 };
 
 // ─────────────────────────────────────────────────────────────
-// HISTORY (implement master ke hisaab se inward items)
+// HISTORY (franchise-scoped, single implement)
 // ─────────────────────────────────────────────────────────────
 export const getImplementPurchaseHistory = async (
   req: Request,
   res: Response,
 ) => {
   try {
-    const implementId = Number(req.params.implementId);
-
-    if (!Number.isInteger(implementId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid implement ID",
-      });
-    }
+    const franchiseId = getFranchiseId(req);
+    const implementId = parseId(req.params.implementId);
+    if (!implementId) return sendError(res, 400, "Invalid implement ID");
 
     const items = await prisma.implementPurchaseItem.findMany({
-      where: { implementId, status: "Inward" },
+      where: { implementId, status: "Inward", franchiseId },
       include: {
         purchase: {
           select: {
@@ -633,34 +548,24 @@ export const getImplementPurchaseHistory = async (
     return res.json({ success: true, data });
   } catch (error: any) {
     console.error("GET IMPLEMENT PURCHASE HISTORY ERROR:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch implement purchase history",
-      error: error?.message,
-    });
+    return sendError(res, 500, "Failed to fetch implement purchase history");
   }
 };
 
 // ─────────────────────────────────────────────────────────────
-// UPDATE
-//  - Inward ho chuke items ka status/inward details preserve hota hai
-//  - Inward item ko remove karne ki permission nahi
+// UPDATE (franchise-scoped)
 // ─────────────────────────────────────────────────────────────
 export const updateImplementPurchase = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
 
-    const purchase = await prisma.implementPurchase.findUnique({
-      where: { id },
+    const purchase = await prisma.implementPurchase.findFirst({
+      where: { id, franchiseId },
       include: { items: true },
     });
-
-    if (!purchase) {
-      return res.status(404).json({
-        success: false,
-        message: "Implement Purchase not found",
-      });
-    }
+    if (!purchase) return sendError(res, 404, "Implement Purchase not found");
 
     const {
       accountId,
@@ -696,33 +601,26 @@ export const updateImplementPurchase = async (req: Request, res: Response) => {
       transportCharge,
     } = req.body;
 
-    const validated = await validateAndNormalizeItems(items, id);
-    if (validated.error || !validated.items) {
-      return res
-        .status(400)
-        .json({ success: false, message: validated.error });
-    }
+    const validated = await validateAndNormalizeItems(items, franchiseId, id);
+    if (validated.error || !validated.items)
+      return sendError(res, 400, validated.error || "Invalid items");
     const normalizedItems = validated.items;
     const totalQty = normalizedItems.reduce((s, i) => s + i.qty, 0);
 
-    // Existing items map (inward details preserve karne ke liye)
     const existingMap = new Map(purchase.items.map((i) => [itemKey(i), i]));
     const newKeys = new Set(normalizedItems.map((i) => itemKey(i)));
-
     const removedInward = purchase.items.find(
       (i) => i.status === "Inward" && !newKeys.has(itemKey(i)),
     );
-    if (removedInward) {
-      return res.status(400).json({
-        success: false,
-        message: `Item "${removedInward.itemName}" is already inwarded and cannot be removed`,
-      });
-    }
+    if (removedInward)
+      return sendError(
+        res,
+        400,
+        `Item "${removedInward.itemName}" is already inwarded and cannot be removed`,
+      );
 
     const updatedPurchase = await prisma.$transaction(async (tx) => {
-      await tx.implementPurchaseItem.deleteMany({
-        where: { purchaseId: id },
-      });
+      await tx.implementPurchaseItem.deleteMany({ where: { purchaseId: id } });
 
       return tx.implementPurchase.update({
         where: { id },
@@ -763,6 +661,7 @@ export const updateImplementPurchase = async (req: Request, res: Response) => {
               const old = existingMap.get(itemKey(item));
               return {
                 ...item,
+                franchiseId,
                 status: old?.status || "Pending",
                 inwardById: old?.inwardById ?? null,
                 inwardBy: old?.inwardBy ?? null,
@@ -776,10 +675,7 @@ export const updateImplementPurchase = async (req: Request, res: Response) => {
             }),
           },
         },
-        include: {
-          account: true,
-          items: true,
-        },
+        include: { account: true, items: true },
       });
     });
 
@@ -790,10 +686,7 @@ export const updateImplementPurchase = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.log(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update Implement Purchase",
-    });
+    return sendError(res, 500, "Failed to update Implement Purchase");
   }
 };
 
@@ -802,24 +695,19 @@ export const updateImplementPurchase = async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────
 export const getImplementPurchaseById = async (req: Request, res: Response) => {
   try {
-    const purchase = await prisma.implementPurchase.findUnique({
-      where: { id: Number(req.params.id) },
-      include: {
-        account: true,
-        items: true,
-      },
-    });
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
 
-    if (!purchase) {
-      return res.status(404).json({
-        success: false,
-        message: "Purchase not found",
-      });
-    }
+    const purchase = await prisma.implementPurchase.findFirst({
+      where: { id, franchiseId },
+      include: { account: true, items: true },
+    });
+    if (!purchase) return sendError(res, 404, "Purchase not found");
 
     return res.json({ success: true, data: purchase });
   } catch (error) {
-    return res.status(500).json({ success: false });
+    return sendError(res, 500, "Failed to fetch implement purchase");
   }
 };
 
@@ -828,86 +716,108 @@ export const getImplementPurchaseById = async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────
 export const verifyImplementPurchase = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.implementPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Purchase not found");
+
     await prisma.implementPurchase.update({
-      where: { id: Number(req.params.id) },
+      where: { id },
       data: { verifyStatus: "verify" },
     });
-
     return res.json({ success: true });
   } catch (error) {
-    return res.status(500).json({ success: false });
+    return sendError(res, 500, "Failed to verify implement purchase");
   }
 };
 
 // ─────────────────────────────────────────────────────────────
-// DELETE (inward ho chuke items wali purchase delete nahi hogi)
+// DELETE
 // ─────────────────────────────────────────────────────────────
 export const deleteImplementPurchase = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.implementPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Purchase not found");
 
     const inwardCount = await prisma.implementPurchaseItem.count({
-      where: { purchaseId: id, status: "Inward" },
+      where: { purchaseId: id, status: "Inward", franchiseId },
     });
-
-    if (inwardCount > 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Cannot delete: some items are already inwarded",
-      });
-    }
+    if (inwardCount > 0)
+      return sendError(
+        res,
+        400,
+        "Cannot delete: some items are already inwarded",
+      );
 
     await prisma.implementPurchase.delete({ where: { id } });
-
-    return res.json({
-      success: true,
-      message: "Deleted successfully",
-    });
+    return res.json({ success: true, message: "Deleted successfully" });
   } catch (error) {
-    return res.status(500).json({ success: false });
+    return sendError(res, 500, "Failed to delete implement purchase");
   }
 };
 
 // ─────────────────────────────────────────────────────────────
-// BILL NO
+// BILL NO (preview)
 // ─────────────────────────────────────────────────────────────
 export const getImplementPurchaseBillNo = async (
   req: Request,
   res: Response,
 ) => {
   try {
-    const { companyId, financialYearId } = req.query;
+    const franchiseId = getFranchiseId(req);
+    const companyId = Number(req.query.companyId);
+    const financialYearId = Number(req.query.financialYearId);
 
-    const billNo = await generateImplementPurchaseBillNo(
-      Number(companyId),
-      Number(financialYearId),
+    if (!companyId || !financialYearId)
+      return sendError(res, 400, "companyId and financialYearId are required");
+
+    const billNo = await generateFranchiseImplementBillNo(
+      companyId,
+      financialYearId,
+      franchiseId,
     );
-
     return res.json({ success: true, billNo });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to generate bill no",
-    });
+    return sendError(res, 500, "Failed to generate bill no");
   }
 };
 
 // ─────────────────────────────────────────────────────────────
-// ITEM STATUS (Inward)
+// ITEM INWARD STATUS
 // ─────────────────────────────────────────────────────────────
 export const updateImplementPurchaseItemStatus = async (
   req: Request,
   res: Response,
 ) => {
   try {
-    const { id } = req.params;
-    const { status, location, grnNumber, grnDate, grnRecordDate } = req.body;
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
 
-    const user = (req as any).user;
-    const { role, name, createdById: inwardById } = getCreatorInfo(user);
+    const existing = await prisma.implementPurchaseItem.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing)
+      return sendError(res, 404, "Implement purchase item not found");
+
+    const { status, location, grnNumber, grnDate, grnRecordDate } = req.body;
+    const {
+      role,
+      name,
+      createdById: inwardById,
+    } = getCreatorInfo((req as any).franchise);
 
     const updateData: any = { status };
-
     if (status === "Inward") {
       updateData.inwardById = inwardById;
       updateData.inwardBy = name;
@@ -920,31 +830,32 @@ export const updateImplementPurchaseItemStatus = async (
     }
 
     const item = await prisma.implementPurchaseItem.update({
-      where: { id: Number(id) },
+      where: { id },
       data: updateData,
     });
-
     return res.json({ success: true, data: item });
   } catch (error) {
     console.log(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update item status",
-    });
+    return sendError(res, 500, "Failed to update item status");
   }
 };
 
+// ─────────────────────────────────────────────────────────────
+// INVENTORY (franchise-scoped)
+// ─────────────────────────────────────────────────────────────
 export const getImplementInventory = async (req: Request, res: Response) => {
   try {
-const purchases = await prisma.implementPurchase.findMany({
-  include: { account: true, items: true },
-  orderBy: { id: "desc" },
-})
+    const franchiseId = getFranchiseId(req);
+
+    const purchases = await prisma.implementPurchase.findMany({
+      where: { franchiseId },
+      include: { account: true, items: true },
+      orderBy: { id: "desc" },
+    });
 
     const data = purchases.flatMap((purchase) =>
       purchase.items.map((item) => {
         const inwardDate = item.inwardDate;
-
         const ageDay = inwardDate
           ? Math.floor(
               (Date.now() - new Date(inwardDate).getTime()) /
@@ -960,13 +871,10 @@ const purchases = await prisma.implementPurchase.findMany({
               : item.status === "Inward"
                 ? "Present"
                 : "Transit",
-
           location: item.inwardLocation || purchase.purchaseLocation || "",
-
           billNo: purchase.billNo,
           purchaseBillNo: purchase.purchaseBillNo,
           supplierName: purchase.account?.accountName || "",
-
           itemName: item.itemName,
           itemCode: item.itemCode,
           categoryName: item.categoryName,
@@ -975,19 +883,15 @@ const purchases = await prisma.implementPurchase.findMany({
           variantName: item.variantName,
           colour: item.colourName,
           operationType: item.operationType,
-
           chassisNo: item.chassisNo,
           engineNo: item.engineNo,
           serialNo: item.serialNo,
-
           qty: item.qty,
           stock: item.stock ?? item.qty,
           purchaseRate: item.purchaseRate,
-
           grnNo: item.grnNumber,
           grnDate: item.grnDate,
           grnRecordDate: item.grnRecordDate,
-
           inWardDate: item.inwardDate,
           inWardTime: item.inwardDate,
           inwardBy: item.inwardBy,
@@ -999,22 +903,23 @@ const purchases = await prisma.implementPurchase.findMany({
     return res.json({ success: true, data });
   } catch (error) {
     console.log(error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to fetch implement inventory" });
+    return sendError(res, 500, "Failed to fetch implement inventory");
   }
 };
 
 // ─────────────────────────────────────────────────────────────
-// PENDING (Cash Payment ke liye - Credit bills jinka paisa baaki hai)
+// PENDING FOR CASH PAYMENT (franchise-scoped)
 // ─────────────────────────────────────────────────────────────
 export const getPendingImplementPurchasesForCashPayment = async (
   req: Request,
   res: Response,
 ) => {
   try {
+    const franchiseId = getFranchiseId(req);
+
     const purchases = await prisma.implementPurchase.findMany({
       where: {
+        franchiseId,
         terms: { equals: "Credit", mode: "insensitive" },
       },
       include: {
@@ -1036,12 +941,10 @@ export const getPendingImplementPurchasesForCashPayment = async (
             (sum, item) => sum + Number(item.amount || 0),
             0,
           );
-
         const pendingAmount = Math.max(
           Number(purchase.grandTotal || 0) - paidAmount,
           0,
         );
-
         return { ...purchase, paidAmount, pendingAmount };
       })
       .filter((purchase) => purchase.pendingAmount > 0);
@@ -1049,9 +952,6 @@ export const getPendingImplementPurchasesForCashPayment = async (
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch pending implement purchases",
-    });
+    return sendError(res, 500, "Failed to fetch pending implement purchases");
   }
 };

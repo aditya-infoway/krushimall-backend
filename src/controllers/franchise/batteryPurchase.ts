@@ -1,23 +1,18 @@
 // controllers/franchise/batteryPurchase.ts
 import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
-import { generateFranchiseBillNo } from "../../utils/generateFranchiseBillNo.js";
+import { generateFranchiseBatteryBillNo } from "../../utils/generateFranchiseBatteryBillNo.js";
 import { generateCashPaymentVoucher } from "../../utils/generateCashPaymentVoucher.js";
 import { generateBankPaymentVoucher } from "../../utils/generateBankPaymentVoucher.js";
 import { getFranchiseId, sendError, parseId } from "./utils.js";
 
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 
-const getCreatorInfo = (user: any) => {
-  const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-  const name = user?.employeeName || user?.name || "Franchise";
-  const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role);
-  return {
-    role,
-    name,
-    createdById: isEmployee && user?.id ? Number(user.id) : null,
-  };
-};
+const getCreatorInfo = (user: any) => ({
+  role: "FRANCHISE",
+  name: user?.name || "Franchise",
+  createdById: null,
+});
 
 const parseDate = (value: any): Date | null => {
   if (!value) return null;
@@ -152,16 +147,13 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
       }
     }
 
-    const billNo = await generateFranchiseBillNo(
-      "BATTERY_PURCHASE",
-      "batteryPurchase",
+    const billNo = await generateFranchiseBatteryBillNo(
       Number(companyId),
       Number(financialYearId),
       franchiseId,
     );
 
-    const user = (req as any).user;
-    const { role, name, createdById } = getCreatorInfo(user);
+    const { role, name, createdById } = getCreatorInfo((req as any).franchise);
 
     const purchase = await prisma.batteryPurchase.create({
       data: {
@@ -612,13 +604,12 @@ export const getBatteryPurchaseBillNo = async (req: Request, res: Response) => {
     const franchiseId = getFranchiseId(req);
     const { companyId, financialYearId } = req.query;
 
-    const billNo = await generateFranchiseBillNo(
-      "BATTERY_PURCHASE",
-      "batteryPurchase",
+    const billNo = await generateFranchiseBatteryBillNo(
       Number(companyId),
       Number(financialYearId),
       franchiseId,
     );
+
     return res.json({ success: true, billNo });
   } catch (error) {
     console.error(error);
@@ -643,8 +634,7 @@ export const submitBatteryPurchaseItemInward = async (
     if (!existing)
       return sendError(res, 404, "Battery purchase item not found");
 
-    const user = (req as any).user;
-    const { role, name, createdById } = getCreatorInfo(user);
+    const { role, name, createdById } = getCreatorInfo((req as any).franchise);
 
     const { location, grnNumber, grnDate, grnRecordDate } = req.body;
 
