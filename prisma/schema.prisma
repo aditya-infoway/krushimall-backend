@@ -587,41 +587,57 @@ model Account {
 }
 
 model EnquiryType {
-  id          Int      @id @default(autoincrement())
-  enquiryType String
-  status      String   @default("ACTIVE")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  leads       Lead[]
+  id             Int             @id @default(autoincrement())
+  enquiryType    String
+  status         String          @default("ACTIVE")
+  franchiseId    Int?
+  franchise      Franchise?      @relation(fields: [franchiseId], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  leads          Lead[]
   implementLeads ImplementLead[]
+
+  @@index([franchiseId])
 }
 
 model EnquirySource {
-  id            Int      @id @default(autoincrement())
-  enquirySource String
-  status        String   @default("ACTIVE")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  leads         Lead[]
+  id             Int             @id @default(autoincrement())
+  enquirySource  String
+  status         String          @default("ACTIVE")
+  franchiseId    Int?
+  franchise      Franchise?      @relation(fields: [franchiseId], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  leads          Lead[]
   implementLeads ImplementLead[]
+
+  @@index([franchiseId])
 }
 
 model Profession {
-  id         Int      @id @default(autoincrement())
-  profession String
-  status     String   @default("ACTIVE")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  leads      Lead[]
+  id             Int             @id @default(autoincrement())
+  profession     String
+  status         String          @default("ACTIVE")
+  franchiseId    Int?
+  franchise      Franchise?      @relation(fields: [franchiseId], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  leads          Lead[]
   implementLeads ImplementLead[]
+
+  @@index([franchiseId])
 }
 
 model Banker {
-  id        Int      @id @default(autoincrement())
-  banker    String
-  status    String   @default("ACTIVE")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          Int        @id @default(autoincrement())
+  banker      String
+  status      String     @default("ACTIVE")
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([franchiseId])
 }
 
 model Finance {
@@ -629,22 +645,27 @@ model Finance {
 
   accountId Int
   account   Account @relation(fields: [accountId], references: [id])
-
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
   employeeName String
   orders       Order[]
   status       String   @default("ACTIVE")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  @@index([franchiseId])
 }
 
 model EnquiryStatus {
   id            Int      @id @default(autoincrement())
   enquiryStatus String
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
   status        String   @default("ACTIVE")
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   leads         Lead[]
   implementLeads ImplementLead[]
+  @@index([franchiseId])
 }
 
 model Employee {
@@ -4220,6 +4241,12 @@ model Franchise {
   implementLeads ImplementLead[]
   
 
+  enquiryTypes EnquiryType[]
+  enquirySources EnquirySource[]
+  professions Profession[]
+  bankers Banker[]
+  enquiryStatuses EnquiryStatus[]
+  finances Finance[]
   companyId Int?
   company   Company? @relation(fields: [companyId], references: [id])
 

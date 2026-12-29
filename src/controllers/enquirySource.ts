@@ -1,173 +1,98 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 
-export const createEnquirySource = async (
-  req: Request,
-  res: Response
-) => {
+// Franchise route par id set hoti hai, admin route par null
+const getScope = (req: Request): number | null =>
+  (req as any).franchiseScopeId ?? null;
+
+const fail = (res: Response, error: unknown, message: string) => {
+  console.log(error);
+  return res.status(500).json({ success: false, message });
+};
+
+const notFound = (res: Response) =>
+  res.status(404).json({ success: false, message: "Record not found" });
+
+const findOwn = (req: Request) =>
+  prisma.enquirySource.findFirst({
+    where: { id: Number(req.params.id), franchiseId: getScope(req) },
+  });
+
+export const createEnquirySource = async (req: Request, res: Response) => {
   try {
     const data = await prisma.enquirySource.create({
       data: {
         enquirySource: req.body.enquirySource,
         status: req.body.status || "ACTIVE",
+        franchiseId: getScope(req),
       },
     });
-
-    res.status(201).json({
-      success: true,
-      data,
-      message: "Enquiry Source created successfully",
-    });
+    return res.status(201).json({ success: true, data, message: "Enquiry Source created successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to create enquiry source",
-    });
+    return fail(res, error, "Failed to create enquiry source");
   }
 };
 
-export const getEnquirySources = async (
-  req: Request,
-  res: Response
-) => {
+export const getEnquirySources = async (req: Request, res: Response) => {
   try {
     const data = await prisma.enquirySource.findMany({
-      orderBy: {
-        id: "desc",
-      },
+      where: { franchiseId: getScope(req) },
+      orderBy: { id: "desc" },
     });
-
-    res.status(200).json({
-      success: true,
-      data,
-    });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch enquiry sources",
-    });
+    return fail(res, error, "Failed to fetch enquiry sources");
   }
 };
 
-export const getEnquirySourceById = async (
-  req: Request,
-  res: Response
-) => {
+export const getEnquirySourceById = async (req: Request, res: Response) => {
   try {
-    const data = await prisma.enquirySource.findUnique({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
-
-    res.status(200).json({
-      success: true,
-      data,
-    });
+    const data = await findOwn(req);
+    if (!data) return notFound(res);
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
+    return fail(res, error, "Failed to fetch enquiry source");
   }
 };
 
-export const updateEnquirySource = async (
-  req: Request,
-  res: Response
-) => {
+export const updateEnquirySource = async (req: Request, res: Response) => {
   try {
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
+
     const data = await prisma.enquirySource.update({
-      where: {
-        id: Number(req.params.id),
-      },
-      data: {
-        enquirySource: req.body.enquirySource,
-        status: req.body.status,
-      },
+      where: { id: record.id },
+      data: { enquirySource: req.body.enquirySource, status: req.body.status },
     });
-
-    res.status(200).json({
-      success: true,
-      data,
-      message: "Updated successfully",
-    });
+    return res.status(200).json({ success: true, data, message: "Updated successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update",
-    });
+    return fail(res, error, "Failed to update");
   }
 };
 
-export const deleteEnquirySource = async (
-  req: Request,
-  res: Response
-) => {
+export const deleteEnquirySource = async (req: Request, res: Response) => {
   try {
-    await prisma.enquirySource.delete({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    res.status(200).json({
-      success: true,
-      message: "Deleted successfully",
-    });
+    await prisma.enquirySource.delete({ where: { id: record.id } });
+    return res.status(200).json({ success: true, message: "Deleted successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete",
-    });
+    return fail(res, error, "Failed to delete");
   }
 };
 
-export const toggleEnquirySourceStatus = async (
-  req: Request,
-  res: Response
-) => {
+export const toggleEnquirySourceStatus = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    const source =
-      await prisma.enquirySource.findUnique({
-        where: { id },
-      });
-
-    if (!source) {
-      return res.status(404).json({
-        success: false,
-        message: "Record not found",
-      });
-    }
-
-    const updated =
-      await prisma.enquirySource.update({
-        where: { id },
-        data: {
-          status:
-            source.status === "ACTIVE"
-              ? "INACTIVE"
-              : "ACTIVE",
-        },
-      });
-
-    res.status(200).json({
-      success: true,
-      data: updated,
+    const data = await prisma.enquirySource.update({
+      where: { id: record.id },
+      data: { status: record.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" },
     });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update status",
-    });
+    return fail(res, error, "Failed to update status");
   }
 };

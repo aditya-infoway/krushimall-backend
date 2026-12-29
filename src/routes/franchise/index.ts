@@ -23,6 +23,16 @@ import contraRoutes from "./contra.js";
 import ledgerRoutes from "./ledger.js";
 import implementLeadRoutes from "./implementLead.js";
 import employeeRoutes from "./employee.js";
+import enquiryTypeRoutes from "./enquiryType.js";
+import enquirySourceRoutes from "./enquirySource.js";
+import professionRoutes from "./profession.js";
+
+import bankerRoutes from "./banker.js";
+
+import enquiryStatusRoutes from "./enquiryStatus.js";
+
+import financeRoutes from "./finance.js";
+
 
 const router = Router();
 
@@ -51,4 +61,10 @@ router.use("/ledger", ledgerRoutes);
 router.use("/implement-leads", implementLeadRoutes);
 router.use("/employees", employeeRoutes);
 
+router.use("/enquiry-types", enquiryTypeRoutes);
+router.use("/enquiry-sources", enquirySourceRoutes);
+router.use("/professions", professionRoutes);
+router.use("/bankers", bankerRoutes);
+router.use("/enquiry-statuses", enquiryStatusRoutes);
+router.use("/finances", financeRoutes);
 export default router;

@@ -1,171 +1,98 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 
-export const createBanker = async (
-  req: Request,
-  res: Response
-) => {
+// Franchise route par id set hoti hai, admin route par null
+const getScope = (req: Request): number | null =>
+  (req as any).franchiseScopeId ?? null;
+
+const fail = (res: Response, error: unknown, message: string) => {
+  console.log(error);
+  return res.status(500).json({ success: false, message });
+};
+
+const notFound = (res: Response) =>
+  res.status(404).json({ success: false, message: "Banker not found" });
+
+const findOwn = (req: Request) =>
+  prisma.banker.findFirst({
+    where: { id: Number(req.params.id), franchiseId: getScope(req) },
+  });
+
+export const createBanker = async (req: Request, res: Response) => {
   try {
-    const banker = await prisma.banker.create({
+    const data = await prisma.banker.create({
       data: {
         banker: req.body.banker,
         status: req.body.status || "ACTIVE",
+        franchiseId: getScope(req),
       },
     });
-
-    res.status(201).json({
-      success: true,
-      data: banker,
-      message: "Banker created successfully",
-    });
+    return res.status(201).json({ success: true, data, message: "Banker created successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to create banker",
-    });
+    return fail(res, error, "Failed to create banker");
   }
 };
 
-export const getBankers = async (
-  req: Request,
-  res: Response
-) => {
+export const getBankers = async (req: Request, res: Response) => {
   try {
-    const bankers = await prisma.banker.findMany({
-      orderBy: {
-        id: "desc",
-      },
+    const data = await prisma.banker.findMany({
+      where: { franchiseId: getScope(req) },
+      orderBy: { id: "desc" },
     });
-
-    res.status(200).json({
-      success: true,
-      data: bankers,
-    });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch bankers",
-    });
+    return fail(res, error, "Failed to fetch bankers");
   }
 };
 
-export const getBankerById = async (
-  req: Request,
-  res: Response
-) => {
+export const getBankerById = async (req: Request, res: Response) => {
   try {
-    const banker = await prisma.banker.findUnique({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
-
-    res.status(200).json({
-      success: true,
-      data: banker,
-    });
+    const data = await findOwn(req);
+    if (!data) return notFound(res);
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
+    return fail(res, error, "Failed to fetch banker");
   }
 };
 
-export const updateBanker = async (
-  req: Request,
-  res: Response
-) => {
+export const updateBanker = async (req: Request, res: Response) => {
   try {
-    const banker = await prisma.banker.update({
-      where: {
-        id: Number(req.params.id),
-      },
-      data: {
-        banker: req.body.banker,
-        status: req.body.status,
-      },
-    });
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    res.status(200).json({
-      success: true,
-      data: banker,
-      message: "Banker updated successfully",
+    const data = await prisma.banker.update({
+      where: { id: record.id },
+      data: { banker: req.body.banker, status: req.body.status },
     });
+    return res.status(200).json({ success: true, data, message: "Banker updated successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update banker",
-    });
+    return fail(res, error, "Failed to update banker");
   }
 };
 
-export const deleteBanker = async (
-  req: Request,
-  res: Response
-) => {
+export const deleteBanker = async (req: Request, res: Response) => {
   try {
-    await prisma.banker.delete({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    res.status(200).json({
-      success: true,
-      message: "Banker deleted successfully",
-    });
+    await prisma.banker.delete({ where: { id: record.id } });
+    return res.status(200).json({ success: true, message: "Banker deleted successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete banker",
-    });
+    return fail(res, error, "Failed to delete banker");
   }
 };
 
-export const toggleBankerStatus = async (
-  req: Request,
-  res: Response
-) => {
+export const toggleBankerStatus = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    const banker = await prisma.banker.findUnique({
-      where: { id },
+    const data = await prisma.banker.update({
+      where: { id: record.id },
+      data: { status: record.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" },
     });
-
-    if (!banker) {
-      return res.status(404).json({
-        success: false,
-        message: "Banker not found",
-      });
-    }
-
-    const updated = await prisma.banker.update({
-      where: { id },
-      data: {
-        status:
-          banker.status === "ACTIVE"
-            ? "INACTIVE"
-            : "ACTIVE",
-      },
-    });
-
-    res.status(200).json({
-      success: true,
-      data: updated,
-    });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update status",
-    });
+    return fail(res, error, "Failed to update status");
   }
 };

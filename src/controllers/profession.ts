@@ -1,173 +1,98 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 
-export const createProfession = async (
-  req: Request,
-  res: Response
-) => {
+// Franchise route par id set hoti hai, admin route par null
+const getScope = (req: Request): number | null =>
+  (req as any).franchiseScopeId ?? null;
+
+const fail = (res: Response, error: unknown, message: string) => {
+  console.log(error);
+  return res.status(500).json({ success: false, message });
+};
+
+const notFound = (res: Response) =>
+  res.status(404).json({ success: false, message: "Profession not found" });
+
+const findOwn = (req: Request) =>
+  prisma.profession.findFirst({
+    where: { id: Number(req.params.id), franchiseId: getScope(req) },
+  });
+
+export const createProfession = async (req: Request, res: Response) => {
   try {
-    const profession = await prisma.profession.create({
+    const data = await prisma.profession.create({
       data: {
         profession: req.body.profession,
         status: req.body.status || "ACTIVE",
+        franchiseId: getScope(req),
       },
     });
-
-    res.status(201).json({
-      success: true,
-      data: profession,
-      message: "Profession created successfully",
-    });
+    return res.status(201).json({ success: true, data, message: "Profession created successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to create profession",
-    });
+    return fail(res, error, "Failed to create profession");
   }
 };
 
-export const getProfessions = async (
-  req: Request,
-  res: Response
-) => {
+export const getProfessions = async (req: Request, res: Response) => {
   try {
-    const professions = await prisma.profession.findMany({
-      orderBy: {
-        id: "desc",
-      },
+    const data = await prisma.profession.findMany({
+      where: { franchiseId: getScope(req) },
+      orderBy: { id: "desc" },
     });
-
-    res.status(200).json({
-      success: true,
-      data: professions,
-    });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch professions",
-    });
+    return fail(res, error, "Failed to fetch professions");
   }
 };
 
-export const getProfessionById = async (
-  req: Request,
-  res: Response
-) => {
+export const getProfessionById = async (req: Request, res: Response) => {
   try {
-    const profession = await prisma.profession.findUnique({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
-
-    res.status(200).json({
-      success: true,
-      data: profession,
-    });
+    const data = await findOwn(req);
+    if (!data) return notFound(res);
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
+    return fail(res, error, "Failed to fetch profession");
   }
 };
 
-export const updateProfession = async (
-  req: Request,
-  res: Response
-) => {
+export const updateProfession = async (req: Request, res: Response) => {
   try {
-    const profession = await prisma.profession.update({
-      where: {
-        id: Number(req.params.id),
-      },
-      data: {
-        profession: req.body.profession,
-        status: req.body.status,
-      },
-    });
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    res.status(200).json({
-      success: true,
-      data: profession,
-      message: "Profession updated successfully",
+    const data = await prisma.profession.update({
+      where: { id: record.id },
+      data: { profession: req.body.profession, status: req.body.status },
     });
+    return res.status(200).json({ success: true, data, message: "Profession updated successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update profession",
-    });
+    return fail(res, error, "Failed to update profession");
   }
 };
 
-export const deleteProfession = async (
-  req: Request,
-  res: Response
-) => {
+export const deleteProfession = async (req: Request, res: Response) => {
   try {
-    await prisma.profession.delete({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    res.status(200).json({
-      success: true,
-      message: "Profession deleted successfully",
-    });
+    await prisma.profession.delete({ where: { id: record.id } });
+    return res.status(200).json({ success: true, message: "Profession deleted successfully" });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete profession",
-    });
+    return fail(res, error, "Failed to delete profession");
   }
 };
 
-export const toggleProfessionStatus = async (
-  req: Request,
-  res: Response
-) => {
+export const toggleProfessionStatus = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
 
-    const profession =
-      await prisma.profession.findUnique({
-        where: { id },
-      });
-
-    if (!profession) {
-      return res.status(404).json({
-        success: false,
-        message: "Profession not found",
-      });
-    }
-
-    const updated =
-      await prisma.profession.update({
-        where: { id },
-        data: {
-          status:
-            profession.status === "ACTIVE"
-              ? "INACTIVE"
-              : "ACTIVE",
-        },
-      });
-
-    res.status(200).json({
-      success: true,
-      data: updated,
+    const data = await prisma.profession.update({
+      where: { id: record.id },
+      data: { status: record.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" },
     });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update status",
-    });
+    return fail(res, error, "Failed to update status");
   }
 };
