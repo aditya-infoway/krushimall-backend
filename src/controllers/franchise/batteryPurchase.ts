@@ -2,8 +2,8 @@
 import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
 import { generateFranchiseBatteryBillNo } from "../../utils/generateFranchiseBatteryBillNo.js";
-import { generateCashPaymentVoucher } from "../../utils/generateCashPaymentVoucher.js";
-import { generateBankPaymentVoucher } from "../../utils/generateBankPaymentVoucher.js";
+import { generateFranchiseCashPaymentVoucher } from "../../utils/generateFranchiseCashPaymentVoucher.js";
+import { generateFranchiseBankPaymentVoucher } from "../../utils/generateFranchiseBankPaymentVoucher.js";
 import { getFranchiseId, sendError, parseId } from "./utils.js";
 
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
@@ -274,9 +274,10 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
 
     // Cash voucher
     if (terms?.toLowerCase() === "cash" && cashAccountId) {
-      const voucherNo = await generateCashPaymentVoucher(
+      const voucherNo = await generateFranchiseCashPaymentVoucher(
         Number(companyId),
         Number(financialYearId),
+        franchiseId,
       );
       await prisma.cashPayment.create({
         data: {
@@ -299,9 +300,10 @@ export const createBatteryPurchase = async (req: Request, res: Response) => {
 
     // Bank voucher
     if (terms?.toLowerCase() === "bank" && bankAccountId) {
-      const voucherNo = await generateBankPaymentVoucher(
+      const voucherNo = await generateFranchiseBankPaymentVoucher(
         Number(companyId),
         Number(financialYearId),
+        franchiseId,
       );
       await prisma.bankPayment.create({
         data: {

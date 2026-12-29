@@ -1,6 +1,6 @@
 import prisma from "../lib/prisma.js";
-
 export const generateImplementQuotationNo = async () => {
+
   // Prefix optional hai: nahi mila to bhi chalega
   const prefixMaster = await prisma.profilePrefix.findFirst({
     where: { prefixFor: "IMPLEMENT_QUOTATION" },

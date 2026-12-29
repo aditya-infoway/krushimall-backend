@@ -2,8 +2,8 @@
 import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
 import { generateFranchiseTyreBillNo } from "../../utils/generateFranchiseTyreBillNo.js";
-import { generateCashPaymentVoucher } from "../../utils/generateCashPaymentVoucher.js";
-import { generateBankPaymentVoucher } from "../../utils/generateBankPaymentVoucher.js";
+import { generateFranchiseCashPaymentVoucher } from "../../utils/generateFranchiseCashPaymentVoucher.js";
+import { generateFranchiseBankPaymentVoucher } from "../../utils/generateFranchiseBankPaymentVoucher.js";
 import { getFranchiseId, sendError, parseId } from "./utils.js";
 
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
@@ -275,9 +275,10 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
 
     // Cash voucher (TYCP)
     if (terms?.toLowerCase() === "cash" && cashAccountId) {
-      const voucherNo = await generateCashPaymentVoucher(
+      const voucherNo = await generateFranchiseCashPaymentVoucher(
         Number(companyId),
         Number(financialYearId),
+        franchiseId,
       );
       await prisma.cashPayment.create({
         data: {
@@ -300,10 +301,11 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
 
     // Bank voucher (TYBP)
     if (terms?.toLowerCase() === "bank" && bankAccountId) {
-      const voucherNo = await generateBankPaymentVoucher(
-        Number(companyId),
-        Number(financialYearId),
-      );
+      const voucherNo = await generateFranchiseBankPaymentVoucher(
+  Number(companyId),
+  Number(financialYearId),
+  franchiseId,
+);
       await prisma.bankPayment.create({
         data: {
           companyId: Number(companyId),
@@ -615,7 +617,7 @@ export const getTyrePurchaseBillNo = async (req: Request, res: Response) => {
       Number(financialYearId),
       franchiseId,
     );
-    
+
     return res.json({ success: true, billNo });
   } catch (error) {
     console.error(error);
@@ -638,7 +640,7 @@ export const submitTyrePurchaseItemInward = async (
     });
     if (!existing) return sendError(res, 404, "Tyre purchase item not found");
 
-   const { role, name, createdById } = getCreatorInfo((req as any).franchise);
+    const { role, name, createdById } = getCreatorInfo((req as any).franchise);
     const { location, grnNumber, grnDate, grnRecordDate } = req.body;
 
     const item = await prisma.tyrePurchaseItem.update({

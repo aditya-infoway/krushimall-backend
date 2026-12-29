@@ -1,192 +1,126 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 
-export const createFinance = async (
-  req: Request,
-  res: Response
-) => {
-  try {
-const finance = await prisma.finance.create({
-  data: {
-    account: {
-      connect: {
-        id: Number(req.body.accountId),
-      },
-    },
-    employeeName: req.body.employeeName,
-    status: req.body.status || "ACTIVE",
-  },
-});
-    res.status(201).json({
-      success: true,
-      data: finance,
-      message: "Finance created successfully",
-    });
-  } catch (error) {
-    console.log(error);
+// Franchise route par id set hoti hai, admin route par null
+const getScope = (req: Request): number | null =>
+  (req as any).franchiseScopeId ?? null;
 
-    res.status(500).json({
-      success: false,
-      message: "Failed to create finance",
-    });
-  }
+const fail = (res: Response, error: unknown, message: string) => {
+  console.log(error);
+  return res.status(500).json({ success: false, message });
 };
 
-export const getFinances = async (
-  req: Request,
-  res: Response
-) => {
-  try {
-    const finances = await prisma.finance.findMany({
-  include: {
-    account: {
-      select: {
-        id: true,
-        accountName: true,
-        mobile: true,
-      },
-    },
-  },
-  orderBy: {
-    id: "desc",
-  },
-});
+const notFound = (res: Response) =>
+  res.status(404).json({ success: false, message: "Finance not found" });
 
-    res.status(200).json({
-      success: true,
-      data: finances,
-    });
-  } catch (error) {
-    console.log(error);
+const invalidAccount = (res: Response) =>
+  res.status(400).json({ success: false, message: "Invalid account" });
 
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch finances",
-    });
-  }
+const findOwn = (req: Request) =>
+  prisma.finance.findFirst({
+    where: { id: Number(req.params.id), franchiseId: getScope(req) },
+    include: { account: true },
+  });
+
+const findOwnAccount = async (req: Request) => {
+  const id = Number(req.body.accountId);
+  if (!id) return null;
+
+  return prisma.account.findFirst({
+    where: { id, franchiseId: getScope(req) },
+    select: { id: true },
+  });
 };
 
-export const getFinanceById = async (
-  req: Request,
-  res: Response
-) => {
+export const createFinance = async (req: Request, res: Response) => {
   try {
-    const finance = await prisma.finance.findUnique({
-  where: {
-    id: Number(req.params.id),
-  },
-  include: {
-    account: true,
-  },
-});
+    const account = await findOwnAccount(req);
+    if (!account) return invalidAccount(res);
 
-    res.status(200).json({
-      success: true,
-      data: finance,
-    });
-  } catch (error) {
-    console.log(error);
-  }
-};
-
-export const updateFinance = async (
-  req: Request,
-  res: Response
-) => {
-  try {
-   const finance = await prisma.finance.update({
-  where: {
-    id: Number(req.params.id),
-  },
-  data: {
-    account: {
-      connect: {
-        id: Number(req.body.accountId),
-      },
-    },
-    employeeName: req.body.employeeName,
-    status: req.body.status,
-  },
-});
-
-    res.status(200).json({
-      success: true,
-      data: finance,
-      message: "Finance updated successfully",
-    });
-  } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update finance",
-    });
-  }
-};
-
-export const deleteFinance = async (
-  req: Request,
-  res: Response
-) => {
-  try {
-    await prisma.finance.delete({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
-
-    res.status(200).json({
-      success: true,
-      message: "Finance deleted successfully",
-    });
-  } catch (error) {
-    console.log(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete finance",
-    });
-  }
-};
-
-export const toggleFinanceStatus = async (
-  req: Request,
-  res: Response
-) => {
-  try {
-    const id = Number(req.params.id);
-
-    const finance = await prisma.finance.findUnique({
-      where: { id },
-    });
-
-    if (!finance) {
-      return res.status(404).json({
-        success: false,
-        message: "Finance not found",
-      });
-    }
-
-    const updated = await prisma.finance.update({
-      where: { id },
+    const data = await prisma.finance.create({
       data: {
-        status:
-          finance.status === "ACTIVE"
-            ? "INACTIVE"
-            : "ACTIVE",
+        accountId: account.id,
+        franchiseId: getScope(req),
+        employeeName: req.body.employeeName,
+        status: req.body.status || "ACTIVE",
       },
     });
-
-    res.status(200).json({
-      success: true,
-      data: updated,
-    });
+    return res.status(201).json({ success: true, data, message: "Finance created successfully" });
   } catch (error) {
-    console.log(error);
+    return fail(res, error, "Failed to create finance");
+  }
+};
 
-    res.status(500).json({
-      success: false,
-      message: "Failed to update status",
+export const getFinances = async (req: Request, res: Response) => {
+  try {
+    const data = await prisma.finance.findMany({
+      where: { franchiseId: getScope(req) },
+      include: {
+        account: { select: { id: true, accountName: true, mobile: true } },
+      },
+      orderBy: { id: "desc" },
     });
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return fail(res, error, "Failed to fetch finances");
+  }
+};
+
+export const getFinanceById = async (req: Request, res: Response) => {
+  try {
+    const data = await findOwn(req);
+    if (!data) return notFound(res);
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return fail(res, error, "Failed to fetch finance");
+  }
+};
+
+export const updateFinance = async (req: Request, res: Response) => {
+  try {
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
+
+    const account = await findOwnAccount(req);
+    if (!account) return invalidAccount(res);
+
+    const data = await prisma.finance.update({
+      where: { id: record.id },
+      data: {
+        accountId: account.id,
+        employeeName: req.body.employeeName,
+        status: req.body.status,
+      },
+    });
+    return res.status(200).json({ success: true, data, message: "Finance updated successfully" });
+  } catch (error) {
+    return fail(res, error, "Failed to update finance");
+  }
+};
+
+export const deleteFinance = async (req: Request, res: Response) => {
+  try {
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
+
+    await prisma.finance.delete({ where: { id: record.id } });
+    return res.status(200).json({ success: true, message: "Finance deleted successfully" });
+  } catch (error) {
+    return fail(res, error, "Failed to delete finance");
+  }
+};
+
+export const toggleFinanceStatus = async (req: Request, res: Response) => {
+  try {
+    const record = await findOwn(req);
+    if (!record) return notFound(res);
+
+    const data = await prisma.finance.update({
+      where: { id: record.id },
+      data: { status: record.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" },
+    });
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return fail(res, error, "Failed to update status");
   }
 };
