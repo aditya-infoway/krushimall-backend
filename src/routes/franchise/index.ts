@@ -22,6 +22,7 @@ import bankReceiptRoutes from "./bankReceipt.js";
 import contraRoutes from "./contra.js";
 import ledgerRoutes from "./ledger.js";
 import implementLeadRoutes from "./implementLead.js";
+import employeeRoutes from "./employee.js";
 
 const router = Router();
 
@@ -48,4 +49,6 @@ router.use("/bank-receipts", bankReceiptRoutes);
 router.use("/contras", contraRoutes);
 router.use("/ledger", ledgerRoutes);
 router.use("/implement-leads", implementLeadRoutes);
+router.use("/employees", employeeRoutes);
+
 export default router;

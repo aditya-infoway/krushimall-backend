@@ -691,8 +691,6 @@ model Employee {
   bankReceipts             BankReceipt[]             @relation("BankReceiptEmployee")
   contras                  Contra[]                  @relation("ContraEmployee")
   accessoriesPurchaseItems AccessoriesPurchaseItem[] @relation("AccessoriesPurchaseItemEmployee")
-  implementLeadsAsExecutive ImplementLead[] @relation("ImplementLeadExecutive")
-  implementLeadsAsTeamLead  ImplementLead[] @relation("ImplementLeadTeamLead")
   accessories Accessory[]
 
   spareParts               SparePart[]
@@ -703,6 +701,52 @@ model Employee {
 
   batteryPurchases BatteryPurchase[]
   tyrePurchases TyrePurchase[]
+}
+
+
+model FranchiseEmployee {
+  id Int @id @default(autoincrement())
+
+  franchiseId Int
+  franchise   Franchise @relation(fields: [franchiseId], references: [id])
+
+  department String
+  role       String
+
+  teamLeadId Int?
+  teamLead   FranchiseEmployee?  @relation("FranchiseEmployeeTeamLead", fields: [teamLeadId], references: [id])
+  teamMembers FranchiseEmployee[] @relation("FranchiseEmployeeTeamLead")
+
+  employeeName    String
+  mobileNumber    String
+  alternateNumber String?
+  email           String
+  password        String
+  profileImage    String?
+  status          String @default("ACTIVE")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdType String?
+  createdBy   String?
+
+  // Implement Lead relations (franchise-scoped)
+  implementLeadsAsExecutive ImplementLead[] @relation("ImplementLeadExecutive")
+  implementLeadsAsTeamLead  ImplementLead[] @relation("ImplementLeadTeamLead")
+
+  // Future franchise relations (uncomment as modules need them)
+  // cashPayments             CashPayment[] @relation("CashPaymentFranchiseEmployee")
+  // bankPayments             BankPayment[] @relation("BankPaymentFranchiseEmployee")
+  // cashReceipts             CashReceipt[] @relation("CashReceiptFranchiseEmployee")
+  // bankReceipts             BankReceipt[] @relation("BankReceiptFranchiseEmployee")
+  // contras                  Contra[]     @relation("ContraFranchiseEmployee")
+  // accounts                 Account[]    @relation("AccountFranchiseEmployee")
+
+  @@unique([franchiseId, email])
+  @@unique([franchiseId, mobileNumber])
+  @@index([franchiseId])
+  @@index([teamLeadId])
 }
 
 model Tractor {
@@ -947,6 +991,8 @@ model Lead {
 
   @@index([teamLeadId])
 }
+
+
 model ImplementLead {
   id          Int     @id @default(autoincrement())
   quotationNo String?
@@ -1030,8 +1076,8 @@ model ImplementLead {
   company       Company?       @relation(fields: [companyId], references: [id])
   financialYear FinancialYear? @relation(fields: [financialYearId], references: [id])
   branch        Branch?        @relation(fields: [branchId], references: [id])
-  teamLead      Employee?      @relation("ImplementLeadTeamLead", fields: [teamLeadId], references: [id])
-  executive     Employee?      @relation("ImplementLeadExecutive", fields: [executiveId], references: [id])
+  teamLead      FranchiseEmployee? @relation("ImplementLeadTeamLead", fields: [teamLeadId], references: [id])
+  executive     FranchiseEmployee? @relation("ImplementLeadExecutive", fields: [executiveId], references: [id])
   customer      Account?       @relation("ImplementLeadCustomer", fields: [customerId], references: [id])
   account       Account?       @relation("ImplementLeadAccount", fields: [accountId], references: [id])
   followUpStatus String?         
@@ -1060,6 +1106,8 @@ model ImplementLead {
   @@index([branchId])
   @@index([executiveId])
 }
+
+
 model FollowUp {
   id                   Int       @id @default(autoincrement())
   leadId               Int
@@ -4157,6 +4205,7 @@ model Franchise {
   bankReceipts BankReceipt[]
   contras Contra[]
   accounts Account[]
+  employees        FranchiseEmployee[] 
 
   implementCategories     ImplementCategory[]
   implementBrands         ImplementBrand[]
@@ -4169,6 +4218,7 @@ model Franchise {
   implementPurchases     ImplementPurchase[]
   implementPurchaseItems ImplementPurchaseItem[]
   implementLeads ImplementLead[]
+  
 
   companyId Int?
   company   Company? @relation(fields: [companyId], references: [id])
