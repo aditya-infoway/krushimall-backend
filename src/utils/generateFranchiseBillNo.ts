@@ -28,6 +28,11 @@ export const generateFranchiseBillNo = async (
   }
   const financialYear = `${startYear.slice(-2)}-${endYear.slice(-2)}`;
 
+  const prefixMaster = await prisma.profilePrefix.findFirst({
+    where: { prefixFor: prefixFor.toUpperCase(), franchiseId },
+  });
+  const prefix = prefixMaster?.prefix?.trim() || "";
+
   return await prisma.$transaction(async (tx) => {
     const txModel: any = (tx as any)[modelName];
 
@@ -57,9 +62,8 @@ export const generateFranchiseBillNo = async (
 
     const nextNumber = String(maxNumber + 1).padStart(3, "0");
 
-    // Prefix intentionally skipped for now — add later without changing callers.
-    // When ready: look up ProfilePrefix where { prefixFor, franchiseId } and
-    // return `${prefix}/${financialYear}/${nextNumber}`.
-    return `${financialYear}/${nextNumber}`;
+    return prefix
+      ? `${prefix}/${financialYear}/${nextNumber}`
+      : `${financialYear}/${nextNumber}`;
   });
 };

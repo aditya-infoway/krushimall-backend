@@ -120,7 +120,7 @@ export const createCashReceipt = async (
   req: Request,
   res: Response,
 ): Promise<void> => {
-    const paymentProof = getProofPath(req.file);
+  const paymentProof = getProofPath(req.file);
   try {
     const {
       companyId,
@@ -135,7 +135,7 @@ export const createCashReceipt = async (
     } = req.body;
 
     if (!financialYearId) {
-       removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       res.status(400).json({
         message: "Financial Year is required",
       });
@@ -144,7 +144,7 @@ export const createCashReceipt = async (
 
     // Tractor lead aur implement lead dono ek saath nahi ho sakte
     if (leadId && implementLeadId) {
-       removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       res.status(400).json({
         message: "Select either a lead or an implement lead, not both",
       });
@@ -157,7 +157,7 @@ export const createCashReceipt = async (
     const isEmployee =
       !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
     if (role === "BRANCH" && !user?.branchId) {
-       removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       res.status(400).json({
         success: false,
         message: "Branch ID missing from token — cannot create cash receipt",
@@ -177,7 +177,7 @@ export const createCashReceipt = async (
         Number(amount) <= 0 ||
         Number(amount) > pendingAmount
       ) {
-         removeProofFile(paymentProof);
+        removeProofFile(paymentProof);
         res.status(400).json({
           success: false,
           message:
@@ -208,7 +208,7 @@ export const createCashReceipt = async (
           implementLeadId: implementLeadId ? Number(implementLeadId) : null,
           amount: Number(amount),
           narration,
-                    paymentProof,
+          paymentProof,
           createdById: isEmployee ? Number(user.id) : null,
           createdBy: name,
           createdType: role,
@@ -232,7 +232,7 @@ export const createCashReceipt = async (
     res.status(201).json(receipt);
   } catch (error) {
     console.log(error);
-       removeProofFile(paymentProof);
+    removeProofFile(paymentProof);
     res.status(500).json({
       message: "Unable to create cash receipt",
     });
@@ -855,6 +855,7 @@ export const printCashReceipt = async (
     });
   }
 };
+
 // ==========================
 // Implement leads jinka payment pending hai (Cash Receipt dropdown ke liye)
 // Pending = quotationGrandTotal - (cash receipts + bank receipts)

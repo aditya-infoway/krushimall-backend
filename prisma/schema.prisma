@@ -735,7 +735,7 @@ model Tractor {
 
 model ProfilePrefix {
   id        Int      @id @default(autoincrement())
-  prefixFor String   @unique
+ prefixFor String
   prefix    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -743,6 +743,7 @@ model ProfilePrefix {
   franchiseId Int?
   franchise   Franchise? @relation(fields: [franchiseId], references: [id])
   @@index([franchiseId])
+  @@unique([prefixFor, franchiseId])
 }
 
 model Purchase {
@@ -1047,9 +1048,13 @@ model ImplementLead {
   implementColour   ImplementColour?   @relation(fields: [implementColourId], references: [id])
   implementTestDrives ImplementTestDrive[]
   quotationRevision   Int  @default(0)
-quotationHistories  ImplementQuotationHistory[]
+  quotationHistories  ImplementQuotationHistory[]
   cashReceipts CashReceipt[]
   bankReceipts BankReceipt[]
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
 
   @@index([teamLeadId])
   @@index([branchId])
@@ -1359,7 +1364,7 @@ model SparePartsPurchaseItem {
 model CashPayment {
   id Int @id @default(autoincrement())
 
-  voucherNo String   @unique
+  voucherNo String 
   date      DateTime
 
   /// CP
@@ -1414,13 +1419,14 @@ model CashPayment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([franchiseId, voucherNo])
   @@index([franchiseId])
 }
 
 model BankPayment {
   id Int @id @default(autoincrement())
 
-  voucherNo String   @unique
+  voucherNo String 
   date      DateTime
 
   // BP / TPBP
@@ -1481,6 +1487,7 @@ model BankPayment {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@unique([franchiseId, voucherNo])
   @@index([franchiseId])
 }
 
@@ -1531,7 +1538,7 @@ model Contra {
 model CashReceipt {
   id Int @id @default(autoincrement())
 
-  voucherNo String   @unique
+  voucherNo String 
   date      DateTime
 
   companyId       Int
@@ -1566,6 +1573,12 @@ model CashReceipt {
   employee Employee? @relation("CashReceiptEmployee", fields: [createdById], references: [id])
   branchId Int?
   branch   Branch?   @relation("CashReceiptBranch", fields: [branchId], references: [id])
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@unique([franchiseId, voucherNo])
+  @@index([franchiseId])
 }
 
 model BankReceipt {
@@ -1577,7 +1590,7 @@ model BankReceipt {
   financialYearId Int
   financialYear   FinancialYear @relation(fields: [financialYearId], references: [id])
 
-  voucherNo String   @unique
+  voucherNo String 
   date      DateTime
 
   // BR = Manual Bank Receipt
@@ -1613,8 +1626,14 @@ model BankReceipt {
   branchId Int?
   branch   Branch?   @relation("BankReceiptBranch", fields: [branchId], references: [id])
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([franchiseId, voucherNo])
+  @@index([franchiseId])
 }
 
 model Branch {
@@ -3388,7 +3407,7 @@ model ImplementPurchase {
 
   financialYearId Int?
   financialYear   FinancialYear? @relation(fields: [financialYearId], references: [id])
-  billNo          String         @unique
+  billNo String
   purchaseBillNo  String?
 
   accountId Int
@@ -3446,8 +3465,11 @@ model ImplementPurchase {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
   items ImplementPurchaseItem[]
-    cashPayments CashPayment[]
+  cashPayments CashPayment[]
   bankPayments BankPayment[]
 }
 
@@ -3500,11 +3522,17 @@ model ImplementPurchaseItem {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@index([franchiseId])
   @@index([chassisNo])
   @@index([engineNo])
   @@index([serialNo])
   @@index([implementId])
 }
+
+
 model ImplementFollowUp {
   id                   Int       @id @default(autoincrement())
   leadId               Int
@@ -3774,7 +3802,7 @@ model BatteryPurchase {
   company          Company?       @relation(fields: [companyId], references: [id])
   financialYear    FinancialYear? @relation(fields: [financialYearId], references: [id])
 
-  billNo           String   @unique
+  billNo           String
   accountId        Int?
   account          Account? @relation("BatteryPurchaseAccount", fields: [accountId], references: [id])
 
@@ -3971,7 +3999,7 @@ model TyrePurchase {
   company          Company?       @relation(fields: [companyId], references: [id])
   financialYear    FinancialYear? @relation(fields: [financialYearId], references: [id])
 
-  billNo           String   @unique
+  billNo           String
   accountId        Int?
   account          Account? @relation("TyrePurchaseAccount", fields: [accountId], references: [id])
 
@@ -4019,6 +4047,11 @@ model TyrePurchase {
 
   cashPayments CashPayment[]
   bankPayments BankPayment[]
+
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@index([franchiseId])
 }
 
 model TyrePurchaseItem {
@@ -4069,10 +4102,13 @@ model TyrePurchaseItem {
   createdBy     String?
   createdType   String?
 
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
+
+  @@index([franchiseId])
   @@unique([purchaseId, serialNo])
   @@index([purchaseId])
 }
-
 
 
 model Franchise {
@@ -4106,11 +4142,15 @@ model Franchise {
 
   tyreBrands TyreBrand[]
   tyreItems  TyreItem[]
+  tyrePurchases      TyrePurchase[]
+  tyrePurchaseItems  TyrePurchaseItem[]
 
   profilePrefixes        ProfilePrefix[]
 
-  cashPayments           CashPayment[]
-  bankPayments           BankPayment[]
+  cashPayments CashPayment[]
+  bankPayments BankPayment[]
+  cashReceipts CashReceipt[]
+  bankReceipts BankReceipt[]
   accounts Account[]
 
   implementCategories     ImplementCategory[]
@@ -4121,6 +4161,9 @@ model Franchise {
   implementColours        ImplementColour[]
   implements              Implement[]
   equipmentVariants       EquipmentVariant[]
+  implementPurchases     ImplementPurchase[]
+  implementPurchaseItems ImplementPurchaseItem[]
+  implementLeads ImplementLead[]
 
   companyId Int?
   company   Company? @relation(fields: [companyId], references: [id])

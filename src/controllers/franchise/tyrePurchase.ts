@@ -1,21 +1,18 @@
+// controllers/franchise/tyrePurchase.ts
 import { Request, Response } from "express";
-import prisma from "../lib/prisma.js";
-import { generateBillNo } from "../utils/generatepurchaseBillNo.js";
-import { generateCashPaymentVoucher } from "../utils/generateCashPaymentVoucher.js";
-import { generateBankPaymentVoucher } from "../utils/generateBankPaymentVoucher.js";
+import prisma from "../../lib/prisma.js";
+import { generateFranchiseTyreBillNo } from "../../utils/generateFranchiseTyreBillNo.js";
+import { generateCashPaymentVoucher } from "../../utils/generateCashPaymentVoucher.js";
+import { generateBankPaymentVoucher } from "../../utils/generateBankPaymentVoucher.js";
+import { getFranchiseId, sendError, parseId } from "./utils.js";
 
 const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 
-const getCreatorInfo = (user: any) => {
-  const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-  const name = user?.employeeName || user?.name || "Admin";
-  const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role);
-  return {
-    role,
-    name,
-    createdById: isEmployee && user?.id ? Number(user.id) : null,
-  };
-};
+const getCreatorInfo = (user: any) => ({
+  role: "FRANCHISE",
+  name: user?.name || "Franchise",
+  createdById: null,
+});
 
 const parseDate = (value: any): Date | null => {
   if (!value) return null;
@@ -36,6 +33,8 @@ const parseDate = (value: any): Date | null => {
 // ================= CREATE =================
 export const createTyrePurchase = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+
     const {
       companyId,
       financialYearId,
@@ -67,83 +66,95 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
     } = req.body;
 
     const purchaseAmount = Number(grandTotal || 0);
-    if (purchaseAmount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Purchase amount must be greater than zero",
-      });
-    }
+    if (purchaseAmount <= 0)
+      return sendError(res, 400, "Purchase amount must be greater than zero");
 
+    // Company ownership check
+
+    // Party account
+    const party = await prisma.account.findFirst({
+      where: { id: Number(accountId), franchiseId },
+    });
+    if (!party) return sendError(res, 404, "Selected party account not found");
+
+    // Cash balance check
     if (terms?.toLowerCase() === "cash") {
       if (!cashAccountId)
-        return res
-          .status(400)
-          .json({ success: false, message: "Please select a cash account" });
-      const cashAccount = await prisma.account.findUnique({
-        where: { id: Number(cashAccountId) },
+        return sendError(res, 400, "Please select a cash account");
+      const cashAccount = await prisma.account.findFirst({
+        where: { id: Number(cashAccountId), franchiseId },
       });
       if (!cashAccount)
-        return res.status(404).json({
-          success: false,
-          message: "Selected cash account was not found",
-        });
+        return sendError(res, 404, "Selected cash account was not found");
       const availableBalance =
         cashAccount.drCr === "Dr" ? Number(cashAccount.closingBalance || 0) : 0;
-      if (availableBalance < purchaseAmount) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient balance in ${cashAccount.accountName}`,
-        });
-      }
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${cashAccount.accountName}`,
+        );
     }
 
+    // Bank balance check
     if (terms?.toLowerCase() === "bank") {
       if (!bankAccountId)
-        return res
-          .status(400)
-          .json({ success: false, message: "Please select a bank account" });
-      const bankAccount = await prisma.account.findUnique({
-        where: { id: Number(bankAccountId) },
+        return sendError(res, 400, "Please select a bank account");
+      const bankAccount = await prisma.account.findFirst({
+        where: { id: Number(bankAccountId), franchiseId },
       });
       if (!bankAccount)
-        return res.status(404).json({
-          success: false,
-          message: "Selected bank account was not found",
-        });
+        return sendError(res, 404, "Selected bank account was not found");
       const availableBalance =
         bankAccount.drCr === "Dr" ? Number(bankAccount.closingBalance || 0) : 0;
-      if (availableBalance < purchaseAmount) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient balance in ${bankAccount.accountName}`,
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${bankAccount.accountName}`,
+        );
+    }
+
+    // Validate tyreItemIds belong to franchise
+    for (const item of items || []) {
+      if (item.tyreItemId) {
+        const ti = await prisma.tyreItem.findFirst({
+          where: { id: Number(item.tyreItemId), franchiseId },
+          select: { id: true },
         });
+        if (!ti)
+          return sendError(
+            res,
+            400,
+            `Tyre item ${item.tyreItemId} not found for this franchise`,
+          );
       }
     }
 
+    // Duplicate serials check
     const seenSerials = new Set<string>();
     for (const item of items || []) {
       if (item.serialNo) {
         const s = String(item.serialNo).trim();
         if (!s) continue;
-        if (seenSerials.has(s)) {
-          return res.status(400).json({
-            success: false,
-            message: `Duplicate serial number "${s}" within this purchase`,
-          });
-        }
+        if (seenSerials.has(s))
+          return sendError(
+            res,
+            400,
+            `Duplicate serial number "${s}" within this purchase`,
+          );
         seenSerials.add(s);
       }
     }
 
-    const billNo = await generateBillNo(
-      "TYRE_PURCHASE",
-      "tyrePurchase",
+    // After
+    const billNo = await generateFranchiseTyreBillNo(
       Number(companyId),
       Number(financialYearId),
+      franchiseId,
     );
 
-    const user = (req as any).user;
-    const { role, name, createdById } = getCreatorInfo(user);
+    const { role, name, createdById } = getCreatorInfo((req as any).franchise);
 
     const purchase = await prisma.tyrePurchase.create({
       data: {
@@ -178,6 +189,7 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
         igst: Number(igst || 0),
         grandTotal: Number(grandTotal || 0),
         status: "NOT_VERIFY",
+        franchiseId,
         items: {
           create:
             items?.map((item: any) => ({
@@ -208,6 +220,7 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
               gstPercent: Number(item.gstPercent),
               amount: Number(item.amount),
               serialNo: item.serialNo ? String(item.serialNo).trim() : null,
+              franchiseId,
             })) || [],
         },
       },
@@ -216,50 +229,46 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
 
     // Credit account update
     if (terms?.toLowerCase() === "credit" && accountId) {
-      const account = await prisma.account.findUnique({
-        where: { id: Number(accountId) },
-      });
-      if (account) {
-        const currentBalance = Number(account.closingBalance || 0);
-        const creditAmount = Number(grandTotal || 0);
-        let closingBalance = currentBalance;
-        let balanceType = account.drCr;
-        if (balanceType === "Cr") {
-          closingBalance += creditAmount;
-        } else {
-          if (currentBalance >= creditAmount) closingBalance -= creditAmount;
-          else {
-            closingBalance = creditAmount - currentBalance;
-            balanceType = "Cr";
-          }
-        }
-        await prisma.account.update({
-          where: { id: Number(accountId) },
-          data: { closingBalance, drCr: balanceType },
-        });
+      const currentBalance = Number(party.closingBalance || 0);
+      const creditAmount = Number(grandTotal || 0);
+      let closingBalance = currentBalance;
+      let balanceType = party.drCr;
+      if (balanceType === "Cr") closingBalance += creditAmount;
+      else if (currentBalance >= creditAmount) closingBalance -= creditAmount;
+      else {
+        closingBalance = creditAmount - currentBalance;
+        balanceType = "Cr";
       }
-    } else if (terms?.toLowerCase() === "cash" && cashAccountId) {
-      const account = await prisma.account.findUnique({
-        where: { id: Number(cashAccountId) },
+      await prisma.account.update({
+        where: { id: Number(accountId) },
+        data: { closingBalance, drCr: balanceType },
       });
-      if (account) {
-        const currentBalance = Number(account.closingBalance || 0);
-        const cashAmount = Number(grandTotal || 0);
+    } else if (terms?.toLowerCase() === "cash" && cashAccountId) {
+      const acct = await prisma.account.findFirst({
+        where: { id: Number(cashAccountId), franchiseId },
+      });
+      if (acct) {
         await prisma.account.update({
           where: { id: Number(cashAccountId) },
-          data: { closingBalance: currentBalance - cashAmount, drCr: "Dr" },
+          data: {
+            closingBalance:
+              Number(acct.closingBalance || 0) - Number(grandTotal),
+            drCr: "Dr",
+          },
         });
       }
     } else if (terms?.toLowerCase() === "bank" && bankAccountId) {
-      const account = await prisma.account.findUnique({
-        where: { id: Number(bankAccountId) },
+      const acct = await prisma.account.findFirst({
+        where: { id: Number(bankAccountId), franchiseId },
       });
-      if (account) {
-        const currentBalance = Number(account.closingBalance || 0);
-        const bankAmount = Number(grandTotal || 0);
+      if (acct) {
         await prisma.account.update({
           where: { id: Number(bankAccountId) },
-          data: { closingBalance: currentBalance - bankAmount, drCr: "Dr" },
+          data: {
+            closingBalance:
+              Number(acct.closingBalance || 0) - Number(grandTotal),
+            drCr: "Dr",
+          },
         });
       }
     }
@@ -284,6 +293,7 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
           narration: narration || "",
           createdBy: name,
           createdType: role,
+          franchiseId,
         },
       });
     }
@@ -312,6 +322,7 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
           narration: narration || "",
           createdBy: name,
           createdType: role,
+          franchiseId,
         },
       });
     }
@@ -325,31 +336,29 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
     console.error("CREATE TYRE PURCHASE ERROR:", error);
     if (error.code === "P2002") {
       const target = error.meta?.target || [];
-      if (String(target).includes("serialNo")) {
-        return res.status(400).json({
-          success: false,
-          message: "Duplicate tyre serial number within this purchase",
-        });
-      }
-      return res
-        .status(400)
-        .json({ success: false, message: "Duplicate value already exists" });
+      if (String(target).includes("serialNo"))
+        return sendError(
+          res,
+          400,
+          "Duplicate tyre serial number within this purchase",
+        );
+      return sendError(res, 400, "Duplicate value already exists");
     }
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to create tyre purchase" });
+    return sendError(res, 500, "Failed to create tyre purchase");
   }
 };
 
 // ================= UPDATE =================
 export const updateTyrePurchase = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
-    const existing = await prisma.tyrePurchase.findUnique({ where: { id } });
-    if (!existing)
-      return res
-        .status(404)
-        .json({ success: false, message: "Tyre purchase not found" });
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.tyrePurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Tyre purchase not found");
 
     const {
       accountId,
@@ -379,17 +388,22 @@ export const updateTyrePurchase = async (req: Request, res: Response) => {
       items,
     } = req.body;
 
+    const party = await prisma.account.findFirst({
+      where: { id: Number(accountId), franchiseId },
+    });
+    if (!party) return sendError(res, 404, "Selected party account not found");
+
     const seenSerials = new Set<string>();
     for (const item of items || []) {
       if (item.serialNo) {
         const s = String(item.serialNo).trim();
         if (!s) continue;
-        if (seenSerials.has(s)) {
-          return res.status(400).json({
-            success: false,
-            message: `Duplicate serial number "${s}" within this purchase`,
-          });
-        }
+        if (seenSerials.has(s))
+          return sendError(
+            res,
+            400,
+            `Duplicate serial number "${s}" within this purchase`,
+          );
         seenSerials.add(s);
       }
     }
@@ -452,6 +466,7 @@ export const updateTyrePurchase = async (req: Request, res: Response) => {
             gstPercent: Number(item.gstPercent),
             amount: Number(item.amount),
             serialNo: item.serialNo ? String(item.serialNo).trim() : null,
+            franchiseId,
           })),
         },
       },
@@ -465,15 +480,24 @@ export const updateTyrePurchase = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("UPDATE TYRE PURCHASE ERROR:", error);
-    return res.status(500).json({ success: false, message: "Update failed" });
+    return sendError(res, 500, "Update failed");
   }
 };
 
 // ================= VERIFY =================
 export const verifyTyrePurchase = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.tyrePurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Tyre purchase not found");
+
     await prisma.tyrePurchase.update({
-      where: { id: Number(req.params.id) },
+      where: { id },
       data: { status: "VERIFY" },
     });
     return res.json({
@@ -482,24 +506,17 @@ export const verifyTyrePurchase = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error(error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Verification failed" });
+    return sendError(res, 500, "Verification failed");
   }
 };
 
 // ================= LIST =================
 export const getTyrePurchases = async (req: Request, res: Response) => {
   try {
-    const user = (req as any).user;
-    const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-    const hasFullAccess = NON_EMPLOYEE_ROLES.includes(role);
-    const whereCondition = hasFullAccess
-      ? {}
-      : { createdById: Number(user.id) };
+    const franchiseId = getFranchiseId(req);
 
     const purchases = await prisma.tyrePurchase.findMany({
-      where: whereCondition,
+      where: { franchiseId },
       include: {
         account: true,
         items: true,
@@ -522,27 +539,27 @@ export const getTyrePurchases = async (req: Request, res: Response) => {
     return res.json({ success: true, data });
   } catch (error) {
     console.error(error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to fetch tyre purchases" });
+    return sendError(res, 500, "Failed to fetch tyre purchases");
   }
 };
 
 // ================= BY ID =================
 export const getTyrePurchaseById = async (req: Request, res: Response) => {
   try {
-    const purchase = await prisma.tyrePurchase.findUnique({
-      where: { id: Number(req.params.id) },
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const purchase = await prisma.tyrePurchase.findFirst({
+      where: { id, franchiseId },
       include: {
         account: true,
         items: true,
         employee: { select: { id: true, employeeName: true } },
       },
     });
-    if (!purchase)
-      return res
-        .status(404)
-        .json({ success: false, message: "Tyre purchase not found" });
+    if (!purchase) return sendError(res, 404, "Tyre purchase not found");
+
     return res.json({
       success: true,
       data: {
@@ -555,44 +572,54 @@ export const getTyrePurchaseById = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error(error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to fetch tyre purchase" });
+    return sendError(res, 500, "Failed to fetch tyre purchase");
   }
 };
 
 // ================= DELETE =================
 export const deleteTyrePurchase = async (req: Request, res: Response) => {
   try {
-    await prisma.tyrePurchase.delete({ where: { id: Number(req.params.id) } });
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.tyrePurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Tyre purchase not found");
+
+    await prisma.tyrePurchase.delete({ where: { id } });
     return res.json({
       success: true,
       message: "Tyre purchase deleted successfully",
     });
   } catch (error) {
     console.error(error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to delete tyre purchase" });
+    return sendError(res, 500, "Failed to delete tyre purchase");
   }
 };
 
 // ================= BILL NO =================
 export const getTyrePurchaseBillNo = async (req: Request, res: Response) => {
   try {
-    const { companyId, financialYearId } = req.query;
-    const billNo = await generateBillNo(
-      "TYRE_PURCHASE",
-      "tyrePurchase",
+    const franchiseId = getFranchiseId(req);
+    const companyId = Number(req.query.companyId);
+    const financialYearId = Number(req.query.financialYearId);
+
+    if (!companyId || !financialYearId)
+      return sendError(res, 400, "companyId and financialYearId are required");
+
+    // After
+    const billNo = await generateFranchiseTyreBillNo(
       Number(companyId),
       Number(financialYearId),
+      franchiseId,
     );
+    
     return res.json({ success: true, billNo });
   } catch (error) {
     console.error(error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to generate bill no" });
+    return sendError(res, 500, "Failed to generate bill no");
   }
 };
 
@@ -602,9 +629,16 @@ export const submitTyrePurchaseItemInward = async (
   res: Response,
 ) => {
   try {
-    const id = Number(req.params.id);
-    const user = (req as any).user;
-    const { role, name, createdById } = getCreatorInfo(user);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.tyrePurchaseItem.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Tyre purchase item not found");
+
+   const { role, name, createdById } = getCreatorInfo((req as any).franchise);
     const { location, grnNumber, grnDate, grnRecordDate } = req.body;
 
     const item = await prisma.tyrePurchaseItem.update({
@@ -628,9 +662,7 @@ export const submitTyrePurchaseItemInward = async (
     });
   } catch (err) {
     console.error(err);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to save inward" });
+    return sendError(res, 500, "Failed to save inward");
   }
 };
 
@@ -640,7 +672,15 @@ export const saveTyrePurchaseTransport = async (
   res: Response,
 ) => {
   try {
-    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.tyrePurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Tyre purchase not found");
+
     const { transporterName, mobileNumber, vehicleNumber, driverName } =
       req.body;
     const purchase = await prisma.tyrePurchase.update({
@@ -654,16 +694,18 @@ export const saveTyrePurchaseTransport = async (
     });
   } catch (error) {
     console.error(error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to save transport details" });
+    return sendError(res, 500, "Failed to save transport details");
   }
 };
 
 export const getTyrePurchaseTransport = async (req: Request, res: Response) => {
   try {
-    const purchase = await prisma.tyrePurchase.findUnique({
-      where: { id: Number(req.params.id) },
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const purchase = await prisma.tyrePurchase.findFirst({
+      where: { id, franchiseId },
       select: {
         transporterName: true,
         mobileNumber: true,
@@ -674,20 +716,23 @@ export const getTyrePurchaseTransport = async (req: Request, res: Response) => {
     return res.json({ success: true, data: purchase });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ success: false });
+    return sendError(res, 500, "Failed");
   }
 };
 
 // ================= TYRE STOCK INVENTORY =================
 export const getTyreStockInventory = async (req: Request, res: Response) => {
   try {
+    const franchiseId = getFranchiseId(req);
+
     const items = await prisma.tyreItem.findMany({
+      where: { franchiseId },
       orderBy: { id: "desc" },
       include: { tyreBrand: true },
     });
 
     const purchaseItems = await prisma.tyrePurchaseItem.findMany({
-      where: { status: "Inward" },
+      where: { status: "Inward", franchiseId },
       select: { tyreItemId: true, qty: true },
     });
 
@@ -703,7 +748,6 @@ export const getTyreStockInventory = async (req: Request, res: Response) => {
     const data = items.map((item) => {
       const inwardQty = inwardMap.get(item.id) || 0;
       const opStock = Number(item.openingStock || 0);
-      const currentStock = opStock + inwardQty;
       return {
         id: item.id,
         itemName: item.tyreName,
@@ -716,7 +760,7 @@ export const getTyreStockInventory = async (req: Request, res: Response) => {
         mrp: Number(item.mrp || 0),
         opStock,
         inwardQty,
-        currentStock,
+        currentStock: opStock + inwardQty,
         unit: item.unit || "PCS",
         brand: item.tyreBrand?.brandName || "",
         status: item.status,
@@ -726,39 +770,32 @@ export const getTyreStockInventory = async (req: Request, res: Response) => {
     return res.json({ success: true, data });
   } catch (error) {
     console.error("TYRE STOCK INVENTORY ERROR:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch tyre stock inventory",
-    });
+    return sendError(res, 500, "Failed to fetch tyre stock inventory");
   }
 };
 
 // ================= TYRE STOCK HISTORY =================
 export const getTyreStockHistory = async (req: Request, res: Response) => {
   try {
-    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
 
-    const item = await prisma.tyreItem.findUnique({
-      where: { id },
+    const item = await prisma.tyreItem.findFirst({
+      where: { id, franchiseId },
       include: { tyreBrand: true },
     });
-
-    if (!item)
-      return res
-        .status(404)
-        .json({ success: false, message: "Tyre item not found" });
+    if (!item) return sendError(res, 404, "Tyre item not found");
 
     const purchaseItems = await prisma.tyrePurchaseItem.findMany({
-      where: { tyreItemId: id, status: "Inward" },
+      where: { tyreItemId: id, status: "Inward", franchiseId },
       include: {
         purchase: { include: { account: { select: { accountName: true } } } },
       },
-      orderBy: { updatedAt: "asc" }, // oldest first (Opening Stock first fix)
+      orderBy: { updatedAt: "asc" },
     });
 
     const history: any[] = [];
-
-    // Opening Stock FIRST (top row) — same as Battery
     if (Number(item.openingStock || 0) > 0) {
       history.push({
         date: item.createdAt,
@@ -795,8 +832,6 @@ export const getTyreStockHistory = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("TYRE STOCK HISTORY ERROR:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to fetch tyre stock history" });
+    return sendError(res, 500, "Failed to fetch tyre stock history");
   }
 };

@@ -1,4 +1,3 @@
-// controllers/franchise/utils.ts
 import { Response } from "express";
 
 export const sendError = (res: Response, status: number, message: string) =>

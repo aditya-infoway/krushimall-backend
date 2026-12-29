@@ -13,7 +13,12 @@ import implementColourRoutes from "./implementColour.js";
 import implementRoutes from "./implement.js";
 import implementWebsiteVariantRoutes from "./implementWebsiteVariant.js";
 import batteryPurchaseRoutes from "./batteryPurchase.js";
-
+import tyrePurchaseRoutes from "./tyrePurchase.js";
+import implementPurchaseRoutes from "./implementPurchase.js";
+import cashPaymentRoutes from "./cashPayment.js";
+import bankPaymentRoutes from "./bankPayment.js";
+import cashReceiptRoutes from "./cashReceipt.js";
+// import bankReceiptRoutes from "./bankReceipt.js";
 
 const router = Router();
 
@@ -22,6 +27,7 @@ router.use("/battery-items", batteryItemRoutes);
 router.use("/battery-purchases", batteryPurchaseRoutes);
 router.use("/tyre-brands", tyreBrandRoutes);
 router.use("/tyre-items", tyreItemRoutes);
+router.use("/tyre-purchases", tyrePurchaseRoutes);
 router.use("/accounts", accountRoutes);
 router.use("/implement-category", implementCategoryRoutes);
 router.use("/implement-brand", implementBrandRoutes);
@@ -31,5 +37,9 @@ router.use("/implement-variant", implementVariantRoutes);
 router.use("/implement-colour", implementColourRoutes);
 router.use("/implement", implementRoutes);
 router.use("/implement-website-variant", implementWebsiteVariantRoutes);
+router.use("/implement-purchases", implementPurchaseRoutes);
+router.use("/cash-payments", cashPaymentRoutes);
+router.use("/cash-receipts", cashReceiptRoutes);
+router.use("/bank-payments", bankPaymentRoutes);
 
 export default router;
