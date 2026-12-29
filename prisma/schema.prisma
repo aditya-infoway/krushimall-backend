@@ -949,7 +949,7 @@ model Lead {
 }
 model ImplementLead {
   id          Int     @id @default(autoincrement())
-  quotationNo String? @unique
+  quotationNo String?
 
   // Implement selection
   implementCategoryId Int?
@@ -1055,7 +1055,7 @@ model ImplementLead {
   franchiseId Int?
   franchise   Franchise? @relation(fields: [franchiseId], references: [id])
 
-
+  @@unique([franchiseId, quotationNo])
   @@index([teamLeadId])
   @@index([branchId])
   @@index([executiveId])
@@ -1494,7 +1494,7 @@ model BankPayment {
 model Contra {
   id Int @id @default(autoincrement())
 
-  voucherNo String   @unique
+  voucherNo          String 
   date      DateTime
 
   // Cash Deposit | Cash Withdrawal | Bank Transfer
@@ -1524,9 +1524,13 @@ model Contra {
   branchId Int?
   branch   Branch?   @relation("ContraBranch", fields: [branchId], references: [id])
 
+  franchiseId        Int?
+  franchise          Franchise? @relation(fields: [franchiseId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([franchiseId, voucherNo])
   @@index([companyId])
   @@index([financialYearId])
   @@index([cashBankAccountId])
@@ -4151,6 +4155,7 @@ model Franchise {
   bankPayments BankPayment[]
   cashReceipts CashReceipt[]
   bankReceipts BankReceipt[]
+  contras Contra[]
   accounts Account[]
 
   implementCategories     ImplementCategory[]

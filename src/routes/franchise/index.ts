@@ -18,7 +18,10 @@ import implementPurchaseRoutes from "./implementPurchase.js";
 import cashPaymentRoutes from "./cashPayment.js";
 import bankPaymentRoutes from "./bankPayment.js";
 import cashReceiptRoutes from "./cashReceipt.js";
-// import bankReceiptRoutes from "./bankReceipt.js";
+import bankReceiptRoutes from "./bankReceipt.js";
+import contraRoutes from "./contra.js";
+import ledgerRoutes from "./ledger.js";
+import implementLeadRoutes from "./implementLead.js";
 
 const router = Router();
 
@@ -41,5 +44,8 @@ router.use("/implement-purchases", implementPurchaseRoutes);
 router.use("/cash-payments", cashPaymentRoutes);
 router.use("/cash-receipts", cashReceiptRoutes);
 router.use("/bank-payments", bankPaymentRoutes);
-
+router.use("/bank-receipts", bankReceiptRoutes);
+router.use("/contras", contraRoutes);
+router.use("/ledger", ledgerRoutes);
+router.use("/implement-leads", implementLeadRoutes);
 export default router;

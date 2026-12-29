@@ -217,10 +217,7 @@ export const getImplementTestDriveById = async (
 };
 
 // ─── UPDATE ─────────────────────────────────────────────
-export const updateImplementTestDrive = async (
-  req: Request,
-  res: Response,
-) => {
+export const updateImplementTestDrive = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 
@@ -281,10 +278,7 @@ export const updateImplementTestDrive = async (
 };
 
 // ─── DELETE ─────────────────────────────────────────────
-export const deleteImplementTestDrive = async (
-  req: Request,
-  res: Response,
-) => {
+export const deleteImplementTestDrive = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
 

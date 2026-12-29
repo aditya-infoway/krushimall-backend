@@ -34,21 +34,36 @@ const getPurchasePending = async (
       purchase = await prisma.purchase.findUnique({ where: { id }, include });
       break;
     case "accessories":
-      purchase = await prisma.accessoriesPurchase.findUnique({ where: { id }, include });
+      purchase = await prisma.accessoriesPurchase.findUnique({
+        where: { id },
+        include,
+      });
       break;
     case "sparepart":
-      purchase = await prisma.sparePartsPurchase.findUnique({ where: { id }, include });
+      purchase = await prisma.sparePartsPurchase.findUnique({
+        where: { id },
+        include,
+      });
       break;
     case "implement":
-      purchase = await prisma.implementPurchase.findUnique({ where: { id }, include });
+      purchase = await prisma.implementPurchase.findUnique({
+        where: { id },
+        include,
+      });
       break;
   }
 
   if (!purchase) return null;
 
   const paid =
-    purchase.cashPayments.reduce((s: number, i: any) => s + Number(i.amount || 0), 0) +
-    purchase.bankPayments.reduce((s: number, i: any) => s + Number(i.amount || 0), 0);
+    purchase.cashPayments.reduce(
+      (s: number, i: any) => s + Number(i.amount || 0),
+      0,
+    ) +
+    purchase.bankPayments.reduce(
+      (s: number, i: any) => s + Number(i.amount || 0),
+      0,
+    );
 
   return Math.max(Number(purchase.grandTotal || 0) - paid, 0);
 };
@@ -88,7 +103,7 @@ export const getBankPayments = async (req: Request, res: Response) => {
             billNo: true,
           },
         },
-                accessoriesPurchase: { select: { id: true, billNo: true } },
+        accessoriesPurchase: { select: { id: true, billNo: true } },
         sparePartsPurchase: { select: { id: true, billNo: true } },
         implementPurchase: { select: { id: true, billNo: true } },
         employee: {
@@ -126,7 +141,7 @@ export const getBankPaymentById = async (req: Request, res: Response) => {
         bankAccount: true,
         oppAccount: true,
         purchase: true,
-                accessoriesPurchase: true,
+        accessoriesPurchase: true,
         sparePartsPurchase: true,
         implementPurchase: true,
         employee: {
@@ -155,9 +170,8 @@ export const getBankPaymentById = async (req: Request, res: Response) => {
 };
 
 export const createBankPayment = async (req: Request, res: Response) => {
-    const paymentProof = getProofPath(req.file); 
+  const paymentProof = getProofPath(req.file);
   try {
-    
     const {
       companyId,
       financialYearId,
@@ -182,7 +196,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
       !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
 
     if (role === "BRANCH" && !user?.branchId) {
-            removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       return res.status(400).json({
         success: false,
         message: "Branch ID missing from token — cannot create bank payment",
@@ -193,14 +207,14 @@ export const createBankPayment = async (req: Request, res: Response) => {
     const paymentAmount = Number(amount || 0);
 
     if (paymentAmount <= 0) {
-         removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       return res
         .status(400)
         .json({ message: "Amount must be greater than zero" });
     }
 
     if (Number(bankAccountId) === Number(oppAccountId)) {
-           removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       return res.status(400).json({
         message: "Bank Account and Opp. Account cannot be the same",
       });
@@ -219,7 +233,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
       const config = PURCHASE_TYPE_CONFIG[purchaseType];
 
       if (!config) {
-             removeProofFile(paymentProof);
+        removeProofFile(paymentProof);
         return res.status(400).json({ message: "Invalid purchase type" });
       }
 
@@ -229,12 +243,12 @@ export const createBankPayment = async (req: Request, res: Response) => {
       );
 
       if (pending === null) {
-             removeProofFile(paymentProof);
+        removeProofFile(paymentProof);
         return res.status(404).json({ message: "Purchase bill not found" });
       }
 
       if (paymentAmount > pending) {
-             removeProofFile(paymentProof);
+        removeProofFile(paymentProof);
         return res.status(400).json({
           message: `Amount cannot exceed pending amount ₹${pending.toLocaleString(
             "en-IN",
@@ -259,7 +273,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
     });
 
     if (!bankAccount) {
-           removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       return res
         .status(404)
         .json({ message: "Selected bank account was not found" });
@@ -269,7 +283,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
       bankAccount.drCr === "Dr" ? Number(bankAccount.closingBalance || 0) : 0;
 
     if (availableBalance < paymentAmount) {
-           removeProofFile(paymentProof);
+      removeProofFile(paymentProof);
       return res.status(400).json({
         message: `Insufficient balance in ${bankAccount.accountName}. Available balance: ₹${availableBalance.toLocaleString(
           "en-IN",
@@ -304,7 +318,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
 
           amount: paymentAmount,
           narration,
-             paymentProof,
+          paymentProof,
           paymentMode,
           chequeNo,
           chequeDate: chequeDate ? new Date(chequeDate) : null,

@@ -203,7 +203,16 @@ export const updateMyFranchise = async (req: Request, res: Response) => {
 };
 
 // ---------- franchise's own profile ----------
-const PREFIX_FOR = ["BATTERY_PURCHASE", "TYRE_PURCHASE", "IMPLEMENT_PURCHASE"];
+const PREFIX_FOR = [
+  "BATTERY_PURCHASE",
+  "TYRE_PURCHASE",
+  "IMPLEMENT_PURCHASE",
+  "CASH_PAYMENT",
+  "BANK_PAYMENT",
+  "CASH_RECEIPT",
+  "BANK_RECEIPT",
+  "CONTRA",
+];
 const myId = (req: Request) => Number((req as any).franchise?.id) || 0;
 
 export const getMyFranchise = async (req: Request, res: Response) => {
@@ -215,6 +224,7 @@ export const getMyFranchise = async (req: Request, res: Response) => {
     return fail(res, error);
   }
 };
+
 
 export const getPrefixes = async (req: Request, res: Response) => {
   try {

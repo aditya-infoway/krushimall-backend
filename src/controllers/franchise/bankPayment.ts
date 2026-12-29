@@ -188,7 +188,7 @@ export const createBankPayment = async (req: Request, res: Response) => {
       purchaseLinks[config.field] = Number(purchaseId);
     }
 
-    // Bank account balance check (franchise-owned)
+    // Bank account (franchise-owned)
     const bankAccount = await prisma.account.findFirst({
       where: { id: Number(bankAccountId), franchiseId },
       select: { id: true, accountName: true, closingBalance: true, drCr: true },
@@ -348,7 +348,7 @@ export const deleteBankPayment = async (req: Request, res: Response) => {
   }
 };
 
-// ================= VOUCHER NO =================
+// ================= VOUCHER NO (preview) =================
 export const getBankPaymentVoucher = async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
