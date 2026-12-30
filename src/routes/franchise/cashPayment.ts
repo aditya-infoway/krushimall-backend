@@ -9,13 +9,14 @@ import {
   deleteCashPayment,
   getCashPaymentVoucher,
 } from "../../controllers/franchise/cashPayment.js";
-
+import { getPendingPurchases } from "../../controllers/franchise/purchaseDues.js";
 const router = Router();
 router.use(verifyFranchise);
 
 router.get("/generate-voucher", getCashPaymentVoucher);
 router.post("/", upload.single("paymentProof"), createCashPayment);
 router.get("/", getCashPayments);
+router.get("/pending-purchases/:type", getPendingPurchases);
 router.get("/:id", getCashPaymentById);
 router.put("/:id", updateCashPayment);
 router.delete("/:id", deleteCashPayment);

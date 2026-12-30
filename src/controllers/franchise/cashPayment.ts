@@ -67,10 +67,7 @@ const getCreatorInfo = (franchise: any) => ({
   name: franchise?.name || "Franchise",
 });
 
-export const getCashPayments = async (
-  req: Request,
-  res: Response,
-) => {
+export const getCashPayments = async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
     const payments = await prisma.cashPayment.findMany({
@@ -91,10 +88,7 @@ export const getCashPayments = async (
   }
 };
 
-export const getCashPaymentById = async (
-  req: Request,
-  res: Response,
-) => {
+export const getCashPaymentById = async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
     const id = parseId(req.params.id);
@@ -184,6 +178,17 @@ export const createCashPayment = async (req: Request, res: Response) => {
           `Amount cannot exceed pending amount ₹${pending.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
         );
       }
+       const bill = await (prisma as any)[`${purchaseType}Purchase`].findFirst({
+        where: { id: Number(purchaseId), franchiseId },
+        select: { accountId: true, terms: true },
+      });
+      if (
+        bill?.accountId !== Number(oppAccountId) ||
+        bill?.terms?.toLowerCase() !== "credit"
+      ) {
+        removeProofFile(paymentProof);
+        return sendError(res, 400, "This is not a credit bill of the selected party");
+      }
       paymentType = config.type;
       purchaseLinks[config.field] = Number(purchaseId);
     }
@@ -256,9 +261,24 @@ export const createCashPayment = async (req: Request, res: Response) => {
         where: { id: Number(cashAccountId) },
         data: { closingBalance: { decrement: paymentAmount } },
       });
+
+      // 👇 yahan se naya code (purane increment wale update ki jagah)
+      const opp = await tx.account.findUniqueOrThrow({
+        where: { id: Number(oppAccountId) },
+        select: { closingBalance: true, drCr: true },
+      });
+
+      // Dr = plus, Cr = minus
+      const balance =
+        (opp.drCr === "Cr" ? -1 : 1) * Number(opp.closingBalance || 0) +
+        paymentAmount;
+
       await tx.account.update({
         where: { id: Number(oppAccountId) },
-        data: { closingBalance: { increment: paymentAmount } },
+        data: {
+          closingBalance: Math.abs(balance),
+          drCr: balance < 0 ? "Cr" : "Dr",
+        },
       });
 
       return created;
@@ -272,10 +292,7 @@ export const createCashPayment = async (req: Request, res: Response) => {
   }
 };
 
-export const updateCashPayment = async (
-  req: Request,
-  res: Response,
-) => {
+export const updateCashPayment = async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
     const id = parseId(req.params.id);
@@ -323,10 +340,7 @@ export const updateCashPayment = async (
   }
 };
 
-export const deleteCashPayment = async (
-  req: Request,
-  res: Response,
-) => {
+export const deleteCashPayment = async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
     const id = parseId(req.params.id);
@@ -345,10 +359,7 @@ export const deleteCashPayment = async (
   }
 };
 
-export const getCashPaymentVoucher = async (
-  req: Request,
-  res: Response,
-) => {
+export const getCashPaymentVoucher = async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
     const { companyId, financialYearId } = req.query;

@@ -72,7 +72,7 @@ export const getBankPayments = async (req: Request, res: Response) => {
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
 
-    const whereClause: any = {};
+const whereClause: any = { franchiseId: null };
     if (role === "BRANCH") {
       whereClause.branchId = Number(user.branchId);
     }
@@ -130,7 +130,7 @@ export const getBankPaymentById = async (req: Request, res: Response) => {
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
 
-    const whereClause: any = { id: Number(req.params.id) };
+   const whereClause: any = { id: Number(req.params.id), franchiseId: null };
     if (role === "BRANCH") {
       whereClause.branchId = Number(user.branchId);
     }
@@ -423,6 +423,7 @@ export const deleteBankPayment = async (req: Request, res: Response) => {
 export const exportBankPaymentExcel = async (req: Request, res: Response) => {
   try {
     const data = await prisma.bankPayment.findMany({
+        where: { franchiseId: null },
       orderBy: {
         id: "desc",
       },

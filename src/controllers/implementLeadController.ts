@@ -209,7 +209,7 @@ export const createImplementLead = async (req: Request, res: Response) => {
             chequeDate: toDate(b.chequeDate),
             chequeClearDate: toDate(b.chequeClearDate),
             narration: b.narration,
-            type: "LBR",
+            type: "ILBR",
             createdType: user?.role,
             createdBy: user?.name,
           },

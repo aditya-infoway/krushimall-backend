@@ -32,6 +32,10 @@ import financeRoutes from "./finance.js";
 import irrigationBrandRoutes from "./irrigationBrand.js";
 import irrigationItemRoutes from "./irrigationItem.js";
 import irrigationPurchaseRoutes from "./irrigationPurchase.js";
+import implementTestDriveRoutes from "./implementTestDrive.js";
+import implementFollowUpRoutes from "./implementFollowUp.js";
+
+
 
 const router = Router();
 
@@ -62,11 +66,12 @@ router.use("/contras", contraRoutes);
 router.use("/ledger", ledgerRoutes);
 router.use("/implement-leads", implementLeadRoutes);
 router.use("/employees", employeeRoutes);
-
 router.use("/enquiry-types", enquiryTypeRoutes);
 router.use("/enquiry-sources", enquirySourceRoutes);
 router.use("/professions", professionRoutes);
 router.use("/bankers", bankerRoutes);
 router.use("/enquiry-statuses", enquiryStatusRoutes);
 router.use("/finances", financeRoutes);
+router.use("/implement-test-drives", implementTestDriveRoutes);
+router.use("/implement-followups", implementFollowUpRoutes);
 export default router;

@@ -3671,7 +3671,8 @@ model ImplementTestDrive {
 
   branchId   Int?
   teamLeadId Int?
-
+  franchiseId Int?
+  franchise   Franchise? @relation(fields: [franchiseId], references: [id])
   implementLead     ImplementLead     @relation(fields: [implementLeadId], references: [id])
   implementCategory ImplementCategory @relation(fields: [implementCategoryId], references: [id])
   implementBrand    ImplementBrand    @relation(fields: [implementBrandId], references: [id])
@@ -3680,6 +3681,7 @@ model ImplementTestDrive {
   implementColour   ImplementColour   @relation(fields: [implementColourId], references: [id])
   branch            Branch?           @relation("ImplementTestDriveBranch", fields: [branchId], references: [id])
 
+  @@index([franchiseId])
   @@index([branchId])
   @@index([teamLeadId])
   @@index([implementLeadId])
@@ -4457,6 +4459,7 @@ model Franchise {
   bankers Banker[]
   enquiryStatuses EnquiryStatus[]
   finances Finance[]
+  implementTestDrives ImplementTestDrive[]
   companyId Int?
   company   Company? @relation(fields: [companyId], references: [id])
 

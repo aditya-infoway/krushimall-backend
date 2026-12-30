@@ -10,6 +10,7 @@ import {
   getBankReceiptVoucher,
   exportBankReceiptExcel,
   printBankReceipt,
+  getPendingImplementLeads
 } from "../../controllers/franchise/bankReceipt.js";
 
 const router = Router();
@@ -19,6 +20,8 @@ router.get("/generate-voucher", getBankReceiptVoucher);
 router.get("/export/excel", exportBankReceiptExcel);
 router.post("/", upload.single("paymentProof"), createBankReceipt);
 router.get("/", getBankReceipts);
+
+router.get("/pending-implement-leads", getPendingImplementLeads);
 router.get("/:id", getBankReceiptById);
 router.get("/:id/print", printBankReceipt);
 router.put("/:id", updateBankReceipt);

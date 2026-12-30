@@ -28,7 +28,7 @@ export const getcashReceipt = async (
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
 
-    const whereClause: any = {};
+    const whereClause: any = { franchiseId: null };
     if (role === "BRANCH") {
       whereClause.branchId = Number(user.branchId);
     }
@@ -80,7 +80,7 @@ export const getcashReceiptById = async (
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
 
-    const whereClause: any = { id };
+    const whereClause: any = { id, franchiseId: null };
     if (role === "BRANCH") {
       whereClause.branchId = Number(user.branchId);
     }
@@ -353,6 +353,7 @@ export const exportCashReceiptExcel = async (
 ): Promise<void> => {
   try {
     const receipts = await prisma.cashReceipt.findMany({
+      where: { franchiseId: null },
       orderBy: {
         id: "desc",
       },
@@ -442,7 +443,7 @@ export const printCashReceipt = async (
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
 
-    const whereClause: any = { id };
+    const whereClause: any = { id, franchiseId: null };
     if (role === "BRANCH") {
       whereClause.branchId = Number(user.branchId);
     }
@@ -868,7 +869,7 @@ export const getPendingImplementLeads = async (
     const user = (req as any).user;
     const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
 
-    const where: any = {};
+    const where: any = { franchiseId: null };
     if (role === "BRANCH") where.branchId = Number(user.branchId);
     else if (role === "SALES_EXECUTIVE") where.executiveId = Number(user.id);
     else if (role === "TEAM_LEAD") where.teamLeadId = Number(user.id);

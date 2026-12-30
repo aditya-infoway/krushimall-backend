@@ -8,7 +8,7 @@ import puppeteer from "puppeteer";
 import { getFileUrl } from "../../utils/getFileUrl.js";
 import fs from "fs";
 import path from "path";
-
+export { getPendingImplementLeads } from "./cashReceipt.js";
 const getProofPath = (file?: Express.Multer.File) =>
   file ? `/uploads/${file.filename}` : null;
 
@@ -128,7 +128,27 @@ export const createBankReceipt = async (req: Request, res: Response) => {
       removeProofFile(paymentProof);
       return sendError(res, 404, "Selected opposite account not found");
     }
-
+    // Lead / implement lead isi franchise ka hona chahiye
+    if (leadId) {
+      const lead = await prisma.lead.findFirst({
+        where: { id: Number(leadId), franchiseId },
+        select: { id: true },
+      });
+      if (!lead) {
+        removeProofFile(paymentProof);
+        return sendError(res, 404, "Selected lead was not found");
+      }
+    }
+    if (implementLeadId) {
+      const imLead = await prisma.implementLead.findFirst({
+        where: { id: Number(implementLeadId), franchiseId },
+        select: { id: true },
+      });
+      if (!imLead) {
+        removeProofFile(paymentProof);
+        return sendError(res, 404, "Selected implement lead was not found");
+      }
+    }
     const voucherNo = await generateFranchiseBankReceiptVoucher(
       Number(companyId),
       Number(financialYearId),

@@ -65,7 +65,7 @@ export const getCashPayments = async (
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
 
-    const whereClause: any = {};
+       const whereClause: any = { franchiseId: null };
 
     if (role === "BRANCH") {
       whereClause.branchId = Number(user.branchId);
@@ -139,7 +139,7 @@ export const getCashPaymentById = async (req: Request, res: Response): Promise<v
     const user = (req as any).user;
     const role = user?.role?.toUpperCase();
 
-    const whereClause: any = { id };
+       const whereClause: any = { id, franchiseId: null };
     if (role === "BRANCH") {
       whereClause.branchId = Number(user.branchId);
     }
@@ -480,6 +480,7 @@ export const exportCashPaymentExcel = async (
 ): Promise<void> => {
   try {
     const payments = await prisma.cashPayment.findMany({
+        where: { franchiseId: null },
       orderBy: {
         id: "desc",
       },

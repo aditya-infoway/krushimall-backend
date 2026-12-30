@@ -1,13 +1,23 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 
-// Role ke hisaab se lead access filter
-const leadScope = (user: any, leadId: number) => {
+// Franchise route par id, admin route par null
+const getScope = (req: Request): number | null =>
+  (req as any).franchiseScopeId ?? null;
+
+const getUser = (req: Request): any =>
+  (req as any).user ?? (req as any).franchise ?? {};
+
+// Franchise + role ke hisaab se lead access
+const leadScope = (req: Request, leadId: number) => {
+  const user = getUser(req);
   const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-  const where: any = { id: leadId };
+  const where: any = { id: leadId, franchiseId: getScope(req) };
+
   if (role === "BRANCH") where.branchId = Number(user.branchId);
   else if (role === "SALES_EXECUTIVE") where.executiveId = Number(user.id);
   else if (role === "TEAM_LEAD") where.teamLeadId = Number(user.id);
+
   return where;
 };
 
@@ -26,11 +36,11 @@ export const createImplementFollowUp = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: "leadId is required" });
     }
 
-    const user = (req as any).user;
+    const user = getUser(req);
 
-    const lead = await prisma.implementLead.findUnique({
-      where: { id: Number(leadId) },
-      select: { branchId: true },
+    const lead = await prisma.implementLead.findFirst({
+      where: leadScope(req, Number(leadId)),
+      select: { id: true, branchId: true },
     });
 
     if (!lead) {
@@ -38,12 +48,12 @@ export const createImplementFollowUp = async (req: Request, res: Response) => {
     }
 
     const count = await prisma.implementFollowUp.count({
-      where: { leadId: Number(leadId) },
+      where: { leadId: lead.id },
     });
 
     const followup = await prisma.implementFollowUp.create({
       data: {
-        leadId: Number(leadId),
+        leadId: lead.id,
         branchId: lead.branchId,
         expectedPurchaseDate: expectedPurchaseDate ? new Date(expectedPurchaseDate) : null,
         nextScheduledDate: nextScheduledDate ? new Date(nextScheduledDate) : null,
@@ -51,13 +61,13 @@ export const createImplementFollowUp = async (req: Request, res: Response) => {
         callResponse,
         discussion,
         followupCount: count + 1,
-        createdType: req.body.createdType || user?.role || null,
-        createdBy: req.body.createdBy || user?.employeeName || user?.name || null,
+        createdType: req.body.createdType || user.role || (getScope(req) ? "FRANCHISE" : null),
+        createdBy: req.body.createdBy || user.employeeName || user.name || null,
       },
     });
 
     await prisma.implementLead.update({
-      where: { id: Number(leadId) },
+      where: { id: lead.id },
       data: {
         followUpStatus: callResponse,
         ...(nextScheduledDate ? { followUpDate: new Date(nextScheduledDate) } : {}),
@@ -74,16 +84,18 @@ export const createImplementFollowUp = async (req: Request, res: Response) => {
 const fetchFollowUps = async (req: Request, res: Response, latestOnly: boolean) => {
   try {
     const leadId = Number(req.params.leadId);
-    const user = (req as any).user;
 
     const lead = await prisma.implementLead.findFirst({
-      where: leadScope(user, leadId),
+      where: leadScope(req, leadId),
       include: { customer: true, executive: true },
     });
 
     if (!lead) {
       return res.status(404).json({ success: false, message: "Lead not found" });
     }
+
+    // Password hash response mein nahi jana chahiye
+    if (lead.executive) delete (lead.executive as any).password;
 
     const followups = await prisma.implementFollowUp.findMany({
       where: { leadId },
@@ -94,7 +106,7 @@ const fetchFollowUps = async (req: Request, res: Response, latestOnly: boolean) 
     return res.json({ success: true, data: followups, lead });
   } catch (error) {
     console.error("GET IMPLEMENT FOLLOWUP ERROR:", error);
-    return res.status(500).json({ success: false });
+    return res.status(500).json({ success: false, message: "Failed to fetch followups" });
   }
 };
 
@@ -103,3 +115,48 @@ export const getImplementFollowUpsByLead = (req: Request, res: Response) =>
 
 export const getLatestImplementFollowUpByLead = (req: Request, res: Response) =>
   fetchFollowUps(req, res, true);
+
+export const getImplementFollowUpBoard = async (req: Request, res: Response) => {
+  try {
+    // Franchise + role filter, lead id ke bina
+    const { id, ...where } = leadScope(req, 0);
+
+    const leads = await prisma.implementLead.findMany({
+      where,
+      include: {
+        customer: { select: { accountName: true, mobile: true } },
+        enquiryStatus: true,
+        followUps: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
+      orderBy: { followUpDate: "asc" },
+    });
+
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+
+    const board: Record<"Pending" | "Attend" | "Delay" | "Upcoming", any[]> = {
+      Pending: [],
+      Attend: [],
+      Delay: [],
+      Upcoming: [],
+    };
+
+    for (const { followUps, ...lead } of leads) {
+      const latestFollowUp = followUps[0] ?? null;
+      const item = { ...lead, latestFollowUp };
+      const next = lead.followUpDate;
+
+      if (latestFollowUp && latestFollowUp.createdAt >= start) board.Attend.push(item);
+      else if (next && next < start) board.Delay.push(item);
+      else if (next && next >= end) board.Upcoming.push(item);
+      else board.Pending.push(item);
+    }
+
+    return res.json({ success: true, data: board });
+  } catch (error) {
+    console.error("IMPLEMENT FOLLOWUP BOARD ERROR:", error);
+    return res.status(500).json({ success: false, message: "Failed to fetch board" });
+  }
+};

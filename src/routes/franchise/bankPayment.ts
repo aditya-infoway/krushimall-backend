@@ -10,7 +10,7 @@ import {
   getBankPaymentVoucher,
   exportBankPaymentExcel,
 } from "../../controllers/franchise/bankPayment.js";
-
+import { getPendingPurchases } from "../../controllers/franchise/purchaseDues.js";
 const router = Router();
 router.use(verifyFranchise);
 
@@ -18,6 +18,7 @@ router.get("/generate-voucher", getBankPaymentVoucher);
 router.get("/export/excel", exportBankPaymentExcel);
 router.post("/", upload.single("paymentProof"), createBankPayment);
 router.get("/", getBankPayments);
+router.get("/pending-purchases/:type", getPendingPurchases);
 router.get("/:id", getBankPaymentById);
 router.put("/:id", updateBankPayment);
 router.delete("/:id", deleteBankPayment);
