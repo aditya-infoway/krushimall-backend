@@ -26,13 +26,12 @@ import employeeRoutes from "./employee.js";
 import enquiryTypeRoutes from "./enquiryType.js";
 import enquirySourceRoutes from "./enquirySource.js";
 import professionRoutes from "./profession.js";
-
 import bankerRoutes from "./banker.js";
-
 import enquiryStatusRoutes from "./enquiryStatus.js";
-
 import financeRoutes from "./finance.js";
-
+import irrigationBrandRoutes from "./irrigationBrand.js";
+import irrigationItemRoutes from "./irrigationItem.js";
+import irrigationPurchaseRoutes from "./irrigationPurchase.js";
 
 const router = Router();
 
@@ -42,6 +41,9 @@ router.use("/battery-purchases", batteryPurchaseRoutes);
 router.use("/tyre-brands", tyreBrandRoutes);
 router.use("/tyre-items", tyreItemRoutes);
 router.use("/tyre-purchases", tyrePurchaseRoutes);
+router.use("/irrigation-brands", irrigationBrandRoutes);
+router.use("/irrigation-items", irrigationItemRoutes);
+router.use("/irrigation-purchases", irrigationPurchaseRoutes);
 router.use("/accounts", accountRoutes);
 router.use("/implement-category", implementCategoryRoutes);
 router.use("/implement-brand", implementBrandRoutes);

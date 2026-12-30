@@ -17,6 +17,7 @@ export const buildLedgerTransactions = async (
     implementPurchases,
     batteryPurchases,
     tyrePurchases,
+    irrigationPurchases,
     contras,
     cashReceipts,
     bankReceipts,
@@ -44,6 +45,10 @@ export const buildLedgerTransactions = async (
       include: { account: true },
     }),
     prisma.tyrePurchase.findMany({
+      where: { accountId, franchiseId },
+      include: { account: true },
+    }),
+    prisma.irrigationPurchase.findMany({
       where: { accountId, franchiseId },
       include: { account: true },
     }),
@@ -144,6 +149,20 @@ export const buildLedgerTransactions = async (
       voucherNo: "-",
       billNo: item.billNo,
       type: "TYRE PURCHASE",
+      particulars: item.account?.accountName,
+      debit: 0,
+      credit: Number(item.grandTotal || 0),
+    });
+  });
+
+  // Irrigation Purchase
+  irrigationPurchases.forEach((item) => {
+    transactions.push({
+      createdAt: item.createdAt,
+      date: item.purchaseDate,
+      voucherNo: "-",
+      billNo: item.billNo,
+      type: "IRRIGATION PURCHASE",
       particulars: item.account?.accountName,
       debit: 0,
       credit: Number(item.grandTotal || 0),

@@ -1,0 +1,855 @@
+// controllers/franchise/irrigationPurchase.ts
+import { Request, Response } from "express";
+import prisma from "../../lib/prisma.js";
+import { generateFranchiseIrrigationBillNo } from "../../utils/generateFranchiseIrrigationBillNo.js";
+import { generateFranchiseCashPaymentVoucher } from "../../utils/generateFranchiseCashPaymentVoucher.js";
+import { generateFranchiseBankPaymentVoucher } from "../../utils/generateFranchiseBankPaymentVoucher.js";
+import { getFranchiseId, sendError, parseId } from "./utils.js";
+
+const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
+
+const getCreatorInfo = (user: any) => ({
+  role: "FRANCHISE",
+  name: user?.name || "Franchise",
+  createdById: null,
+});
+
+const parseDate = (value: any): Date | null => {
+  if (!value) return null;
+  if (typeof value === "string" && value.includes("-")) {
+    const parts = value.split("-");
+    if (parts[0].length === 4) {
+      const d = new Date(value);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    const [day, month, year] = parts;
+    const d = new Date(`${year}-${month}-${day}`);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? null : d;
+};
+
+// ================= CREATE =================
+export const createIrrigationPurchase = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+
+    const {
+      companyId,
+      financialYearId,
+      accountId,
+      purchaseDate,
+      purchaseBillNo,
+      purchaseLocation,
+      dueDate,
+      terms,
+      narration,
+      cashAccountId,
+      bankAccountId,
+      paymentMode,
+      chequeNo,
+      chequeDate,
+      clearDate,
+      bankNarration,
+      freightCharge,
+      insurance,
+      otherCharge,
+      roundAmount,
+      totalQty,
+      totalAmount,
+      cgst,
+      sgst,
+      igst,
+      grandTotal,
+      items,
+    } = req.body;
+
+    const purchaseAmount = Number(grandTotal || 0);
+    if (purchaseAmount <= 0) {
+      return sendError(res, 400, "Purchase amount must be greater than zero");
+    }
+
+    // Party account (must belong to this franchise)
+    const partyAccount = await prisma.account.findFirst({
+      where: { id: Number(accountId), franchiseId },
+    });
+    if (!partyAccount)
+      return sendError(res, 404, "Selected party account not found");
+
+    // Cash balance check
+    if (terms?.toLowerCase() === "cash") {
+      if (!cashAccountId)
+        return sendError(res, 400, "Please select a cash account");
+      const cashAccount = await prisma.account.findFirst({
+        where: { id: Number(cashAccountId), franchiseId },
+      });
+      if (!cashAccount)
+        return sendError(res, 404, "Selected cash account was not found");
+      const availableBalance =
+        cashAccount.drCr === "Dr" ? Number(cashAccount.closingBalance || 0) : 0;
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${cashAccount.accountName}`,
+        );
+    }
+
+    // Bank balance check
+    if (terms?.toLowerCase() === "bank") {
+      if (!bankAccountId)
+        return sendError(res, 400, "Please select a bank account");
+      const bankAccount = await prisma.account.findFirst({
+        where: { id: Number(bankAccountId), franchiseId },
+      });
+      if (!bankAccount)
+        return sendError(res, 404, "Selected bank account was not found");
+      const availableBalance =
+        bankAccount.drCr === "Dr" ? Number(bankAccount.closingBalance || 0) : 0;
+      if (availableBalance < purchaseAmount)
+        return sendError(
+          res,
+          400,
+          `Insufficient balance in ${bankAccount.accountName}`,
+        );
+    }
+
+    // Validate irrigationItemIds belong to this franchise
+    for (const item of items || []) {
+      if (item.irrigationItemId) {
+        const ii = await prisma.irrigationItem.findFirst({
+          where: { id: Number(item.irrigationItemId), franchiseId },
+          select: { id: true },
+        });
+        if (!ii)
+          return sendError(
+            res,
+            400,
+            `Irrigation item ${item.irrigationItemId} not found for this franchise`,
+          );
+      }
+    }
+
+    // Duplicate serials within this purchase
+    const seenSerials = new Set<string>();
+    for (const item of items || []) {
+      if (item.serialNo) {
+        const s = String(item.serialNo).trim();
+        if (!s) continue;
+        if (seenSerials.has(s))
+          return sendError(
+            res,
+            400,
+            `Duplicate serial number "${s}" within this purchase`,
+          );
+        seenSerials.add(s);
+      }
+    }
+
+    const billNo = await generateFranchiseIrrigationBillNo(
+      Number(companyId),
+      Number(financialYearId),
+      franchiseId,
+    );
+
+    const { role, name, createdById } = getCreatorInfo((req as any).franchise);
+
+    const purchase = await prisma.irrigationPurchase.create({
+      data: {
+        companyId: Number(companyId),
+        financialYearId: Number(financialYearId),
+        billNo,
+        accountId: Number(accountId),
+        purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
+        purchaseBillNo,
+        purchaseLocation,
+        createdById,
+        createdBy: name,
+        createdType: role,
+        dueDate: dueDate ? new Date(dueDate) : null,
+        terms,
+        narration,
+        cashAccountId: cashAccountId ? Number(cashAccountId) : null,
+        bankAccountId: bankAccountId ? Number(bankAccountId) : null,
+        paymentMode,
+        chequeNo,
+        chequeDate: chequeDate ? new Date(chequeDate) : null,
+        clearDate: clearDate ? new Date(clearDate) : null,
+        bankNarration,
+        freightCharge: Number(freightCharge || 0),
+        insurance: Number(insurance || 0),
+        otherCharge: Number(otherCharge || 0),
+        roundAmount: Number(roundAmount || 0),
+        totalQty: Number(totalQty || 0),
+        totalAmount: Number(totalAmount || 0),
+        cgst: Number(cgst || 0),
+        sgst: Number(sgst || 0),
+        igst: Number(igst || 0),
+        grandTotal: Number(grandTotal || 0),
+        status: "NOT_VERIFY",
+        franchiseId,
+        items: {
+          create:
+            items?.map((item: any) => ({
+              irrigationItemId: item.irrigationItemId
+                ? Number(item.irrigationItemId)
+                : null,
+              itemName: item.itemName || item.item || "",
+              itemCode: item.itemCode || "",
+              shortName: item.shortName || null,
+              hsnCode: item.hsnCode || null,
+              taxSlab: item.taxSlab || null,
+              productType: item.productType || null,
+              material: item.material || null,
+              sizeDiameter: item.sizeDiameter || null,
+              pressureRating: item.pressureRating || null,
+              connectionType: item.connectionType || null,
+              pumpHp: item.pumpHp || null,
+              phase: item.phase || null,
+              suitableCrop: item.suitableCrop || null,
+              warrantyMonths: item.warrantyMonths
+                ? Number(item.warrantyMonths)
+                : null,
+              qty: Number(item.qty),
+              ratePer: Number(item.ratePer),
+              gstPercent: Number(item.gstPercent),
+              amount: Number(item.amount),
+              serialNo: item.serialNo ? String(item.serialNo).trim() : null,
+              franchiseId,
+            })) || [],
+        },
+      },
+      include: { account: true, items: true },
+    });
+
+    // Credit account update
+    if (terms?.toLowerCase() === "credit" && accountId) {
+      const currentBalance = Number(partyAccount.closingBalance || 0);
+      const creditAmount = Number(grandTotal || 0);
+      let closingBalance = currentBalance;
+      let balanceType = partyAccount.drCr;
+      if (balanceType === "Cr") closingBalance += creditAmount;
+      else if (currentBalance >= creditAmount) closingBalance -= creditAmount;
+      else {
+        closingBalance = creditAmount - currentBalance;
+        balanceType = "Cr";
+      }
+      await prisma.account.update({
+        where: { id: Number(accountId) },
+        data: { closingBalance, drCr: balanceType },
+      });
+    } else if (terms?.toLowerCase() === "cash" && cashAccountId) {
+      const currentBalance = Number(
+        (
+          await prisma.account.findFirst({
+            where: { id: Number(cashAccountId), franchiseId },
+          })
+        )?.closingBalance || 0,
+      );
+      await prisma.account.update({
+        where: { id: Number(cashAccountId) },
+        data: {
+          closingBalance: currentBalance - Number(grandTotal),
+          drCr: "Dr",
+        },
+      });
+    } else if (terms?.toLowerCase() === "bank" && bankAccountId) {
+      const currentBalance = Number(
+        (
+          await prisma.account.findFirst({
+            where: { id: Number(bankAccountId), franchiseId },
+          })
+        )?.closingBalance || 0,
+      );
+      await prisma.account.update({
+        where: { id: Number(bankAccountId) },
+        data: {
+          closingBalance: currentBalance - Number(grandTotal),
+          drCr: "Dr",
+        },
+      });
+    }
+
+    // Cash voucher
+    if (terms?.toLowerCase() === "cash" && cashAccountId) {
+      const voucherNo = await generateFranchiseCashPaymentVoucher(
+        Number(companyId),
+        Number(financialYearId),
+        franchiseId,
+      );
+      await prisma.cashPayment.create({
+        data: {
+          companyId: Number(companyId),
+          financialYearId: Number(financialYearId),
+          voucherNo,
+          type: "BPCP",
+          date: purchase.purchaseDate ?? new Date(),
+          cashAccountId: Number(cashAccountId),
+          oppAccountId: Number(accountId),
+          irrigationPurchaseId: purchase.id,
+          amount: Number(grandTotal),
+          narration: narration || "",
+          createdBy: name,
+          createdType: role,
+          franchiseId,
+        },
+      });
+    }
+
+    // Bank voucher
+    if (terms?.toLowerCase() === "bank" && bankAccountId) {
+      const voucherNo = await generateFranchiseBankPaymentVoucher(
+        Number(companyId),
+        Number(financialYearId),
+        franchiseId,
+      );
+      await prisma.bankPayment.create({
+        data: {
+          companyId: Number(companyId),
+          financialYearId: Number(financialYearId),
+          voucherNo,
+          type: "BPBP",
+          date: purchase.purchaseDate ?? new Date(),
+          bankAccountId: Number(bankAccountId),
+          oppAccountId: Number(accountId),
+          irrigationPurchaseId: purchase.id,
+          amount: Number(grandTotal),
+          paymentMode: paymentMode || null,
+          chequeNo: chequeNo || null,
+          chequeDate: chequeDate ? new Date(chequeDate) : null,
+          clearDate: clearDate ? new Date(clearDate) : null,
+          narration: narration || "",
+          createdBy: name,
+          createdType: role,
+          franchiseId,
+        },
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      data: purchase,
+      message: "Irrigation purchase created successfully",
+    });
+  } catch (error: any) {
+    console.error("CREATE IRRIGATION PURCHASE ERROR:", error);
+    if (error.code === "P2002") {
+      const target = error.meta?.target || [];
+      if (String(target).includes("serialNo"))
+        return sendError(
+          res,
+          400,
+          "Duplicate irrigation serial number within this purchase",
+        );
+      return sendError(res, 400, "Duplicate value already exists");
+    }
+    return sendError(res, 500, "Failed to create irrigation purchase");
+  }
+};
+
+// ================= UPDATE =================
+export const updateIrrigationPurchase = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.irrigationPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Irrigation purchase not found");
+
+    const {
+      accountId,
+      purchaseDate,
+      purchaseBillNo,
+      purchaseLocation,
+      dueDate,
+      terms,
+      narration,
+      cashAccountId,
+      bankAccountId,
+      paymentMode,
+      chequeNo,
+      chequeDate,
+      clearDate,
+      bankNarration,
+      freightCharge,
+      insurance,
+      otherCharge,
+      roundAmount,
+      totalQty,
+      totalAmount,
+      cgst,
+      sgst,
+      igst,
+      grandTotal,
+      items,
+    } = req.body;
+
+    // Validate party account ownership
+    const party = await prisma.account.findFirst({
+      where: { id: Number(accountId), franchiseId },
+    });
+    if (!party) return sendError(res, 404, "Selected party account not found");
+
+    // Serial uniqueness check
+    const seenSerials = new Set<string>();
+    for (const item of items || []) {
+      if (item.serialNo) {
+        const s = String(item.serialNo).trim();
+        if (!s) continue;
+        if (seenSerials.has(s))
+          return sendError(
+            res,
+            400,
+            `Duplicate serial number "${s}" within this purchase`,
+          );
+        seenSerials.add(s);
+      }
+    }
+
+    await prisma.irrigationPurchaseItem.deleteMany({
+      where: { purchaseId: id },
+    });
+
+    const updated = await prisma.irrigationPurchase.update({
+      where: { id },
+      data: {
+        accountId: Number(accountId),
+        purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
+        purchaseBillNo,
+        purchaseLocation,
+        dueDate: dueDate ? new Date(dueDate) : null,
+        terms,
+        narration,
+        cashAccountId: cashAccountId ? Number(cashAccountId) : null,
+        bankAccountId: bankAccountId ? Number(bankAccountId) : null,
+        paymentMode,
+        chequeNo,
+        chequeDate: chequeDate ? new Date(chequeDate) : null,
+        clearDate: clearDate ? new Date(clearDate) : null,
+        bankNarration,
+        freightCharge: Number(freightCharge || 0),
+        insurance: Number(insurance || 0),
+        otherCharge: Number(otherCharge || 0),
+        roundAmount: Number(roundAmount || 0),
+        totalQty: Number(totalQty || 0),
+        totalAmount: Number(totalAmount || 0),
+        cgst: Number(cgst || 0),
+        sgst: Number(sgst || 0),
+        igst: Number(igst || 0),
+        grandTotal: Number(grandTotal || 0),
+        items: {
+          create: items.map((item: any) => ({
+            irrigationItemId: item.irrigationItemId
+              ? Number(item.irrigationItemId)
+              : null,
+            itemName: item.itemName || item.item || "",
+            itemCode: item.itemCode || "",
+            shortName: item.shortName || null,
+            hsnCode: item.hsnCode || null,
+            taxSlab: item.taxSlab || null,
+            productType: item.productType || null,
+            material: item.material || null,
+            sizeDiameter: item.sizeDiameter || null,
+            pressureRating: item.pressureRating || null,
+            connectionType: item.connectionType || null,
+            pumpHp: item.pumpHp || null,
+            phase: item.phase || null,
+            suitableCrop: item.suitableCrop || null,
+            warrantyMonths: item.warrantyMonths
+              ? Number(item.warrantyMonths)
+              : null,
+            qty: Number(item.qty),
+            ratePer: Number(item.ratePer),
+            gstPercent: Number(item.gstPercent),
+            amount: Number(item.amount),
+            serialNo: item.serialNo ? String(item.serialNo).trim() : null,
+            franchiseId,
+          })),
+        },
+      },
+      include: { account: true, items: true },
+    });
+
+    return res.json({
+      success: true,
+      data: updated,
+      message: "Irrigation purchase updated successfully",
+    });
+  } catch (error) {
+    console.error("UPDATE IRRIGATION PURCHASE ERROR:", error);
+    return sendError(res, 500, "Update failed");
+  }
+};
+
+// ================= VERIFY =================
+export const verifyIrrigationPurchase = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.irrigationPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Irrigation purchase not found");
+
+    await prisma.irrigationPurchase.update({
+      where: { id },
+      data: { status: "VERIFY" },
+    });
+    return res.json({
+      success: true,
+      message: "Irrigation purchase verified successfully",
+    });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Verification failed");
+  }
+};
+
+// ================= LIST =================
+export const getIrrigationPurchases = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+
+    const purchases = await prisma.irrigationPurchase.findMany({
+      where: { franchiseId },
+      include: {
+        account: true,
+        items: true,
+        employee: { select: { id: true, employeeName: true } },
+      },
+      orderBy: { id: "desc" },
+    });
+
+    const data = purchases.map((p) => {
+      const totalItems = p.items.length;
+      const inwardItems = p.items.filter((i) => i.status === "Inward").length;
+      return {
+        ...p,
+        createdBy: p.createdBy,
+        verified: p.status === "VERIFY",
+        allInward: totalItems > 0 && totalItems === inwardItems,
+      };
+    });
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Failed to fetch irrigation purchases");
+  }
+};
+
+// ================= BY ID =================
+export const getIrrigationPurchaseById = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const purchase = await prisma.irrigationPurchase.findFirst({
+      where: { id, franchiseId },
+      include: {
+        account: true,
+        items: true,
+        employee: { select: { id: true, employeeName: true } },
+      },
+    });
+    if (!purchase) return sendError(res, 404, "Irrigation purchase not found");
+
+    return res.json({
+      success: true,
+      data: {
+        ...purchase,
+        transportSaved:
+          !!purchase.transporterName &&
+          !!purchase.mobileNumber &&
+          !!purchase.vehicleNumber,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Failed to fetch irrigation purchase");
+  }
+};
+
+// ================= DELETE =================
+export const deleteIrrigationPurchase = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.irrigationPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Irrigation purchase not found");
+
+    await prisma.irrigationPurchase.delete({ where: { id } });
+    return res.json({
+      success: true,
+      message: "Irrigation purchase deleted successfully",
+    });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Failed to delete irrigation purchase");
+  }
+};
+
+// ================= BILL NO (preview) =================
+export const getIrrigationPurchaseBillNo = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const { companyId, financialYearId } = req.query;
+
+    const billNo = await generateFranchiseIrrigationBillNo(
+      Number(companyId),
+      Number(financialYearId),
+      franchiseId,
+    );
+
+    return res.json({ success: true, billNo });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Failed to generate bill no");
+  }
+};
+
+// ================= INWARD / GRN =================
+export const submitIrrigationPurchaseItemInward = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.irrigationPurchaseItem.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing)
+      return sendError(res, 404, "Irrigation purchase item not found");
+
+    const { role, name, createdById } = getCreatorInfo((req as any).franchise);
+
+    const { location, grnNumber, grnDate, grnRecordDate } = req.body;
+
+    const item = await prisma.irrigationPurchaseItem.update({
+      where: { id },
+      data: {
+        location,
+        grnNumber,
+        grnDate: parseDate(grnDate),
+        grnRecordDate: parseDate(grnRecordDate),
+        status: "Inward",
+        createdById,
+        createdBy: name,
+        createdType: role,
+      },
+    });
+
+    return res.json({
+      success: true,
+      data: item,
+      message: "Inward saved successfully",
+    });
+  } catch (err) {
+    console.error(err);
+    return sendError(res, 500, "Failed to save inward");
+  }
+};
+
+// ================= TRANSPORT =================
+export const saveIrrigationPurchaseTransport = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const existing = await prisma.irrigationPurchase.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!existing) return sendError(res, 404, "Irrigation purchase not found");
+
+    const { transporterName, mobileNumber, vehicleNumber, driverName } =
+      req.body;
+
+    const purchase = await prisma.irrigationPurchase.update({
+      where: { id },
+      data: { transporterName, mobileNumber, vehicleNumber, driverName },
+    });
+
+    return res.json({
+      success: true,
+      data: purchase,
+      message: "Transport details saved successfully",
+    });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Failed to save transport details");
+  }
+};
+
+export const getIrrigationPurchaseTransport = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const purchase = await prisma.irrigationPurchase.findFirst({
+      where: { id, franchiseId },
+      select: {
+        transporterName: true,
+        mobileNumber: true,
+        vehicleNumber: true,
+        driverName: true,
+      },
+    });
+    return res.json({ success: true, data: purchase });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Failed");
+  }
+};
+
+// ================= IRRIGATION STOCK INVENTORY =================
+export const getIrrigationStockInventory = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+
+    const items = await prisma.irrigationItem.findMany({
+      where: { franchiseId },
+      orderBy: { id: "desc" },
+      include: { irrigationBrand: true },
+    });
+
+    const purchaseItems = await prisma.irrigationPurchaseItem.findMany({
+      where: { status: "Inward", franchiseId },
+      select: { irrigationItemId: true, qty: true },
+    });
+
+    const inwardMap = new Map<number, number>();
+    purchaseItems.forEach((pi) => {
+      if (!pi.irrigationItemId) return;
+      inwardMap.set(
+        pi.irrigationItemId,
+        (inwardMap.get(pi.irrigationItemId) || 0) + Number(pi.qty || 0),
+      );
+    });
+
+    const data = items.map((item) => {
+      const inwardQty = inwardMap.get(item.id) || 0;
+      const opStock = Number(item.openingStock || 0);
+      return {
+        id: item.id,
+        itemName: item.productName,
+        codeNo: item.itemCode,
+        hsnCode: item.hsnCode || "",
+        group: item.productType || "",
+        taxSlab: Number(item.taxSlab || 0),
+        purchasePrice: Number(item.purchasePrice || 0),
+        salesPrice: Number(item.salesPrice || 0),
+        mrp: Number(item.mrp || 0),
+        opStock,
+        inwardQty,
+        currentStock: opStock + inwardQty,
+        unit: item.unit || "PCS",
+        brand: item.irrigationBrand?.brandName || "",
+        status: item.status,
+      };
+    });
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error("IRRIGATION STOCK INVENTORY ERROR:", error);
+    return sendError(res, 500, "Failed to fetch irrigation stock inventory");
+  }
+};
+
+// ================= IRRIGATION STOCK HISTORY =================
+export const getIrrigationStockHistory = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const item = await prisma.irrigationItem.findFirst({
+      where: { id, franchiseId },
+      include: { irrigationBrand: true },
+    });
+    if (!item) return sendError(res, 404, "Irrigation item not found");
+
+    const purchaseItems = await prisma.irrigationPurchaseItem.findMany({
+      where: { irrigationItemId: id, status: "Inward", franchiseId },
+      include: {
+        purchase: { include: { account: { select: { accountName: true } } } },
+      },
+      orderBy: { updatedAt: "asc" },
+    });
+
+    const history: any[] = [];
+    if (Number(item.openingStock || 0) > 0) {
+      history.push({
+        date: item.createdAt,
+        type: "OPENING STOCK",
+        partyName: "-",
+        reference: "-",
+        qtyIn: Number(item.openingStock),
+        qtyOut: 0,
+        billAmount: 0,
+        createdBy: "-",
+      });
+    }
+
+    purchaseItems.forEach((pi) => {
+      history.push({
+        date: pi.grnRecordDate || pi.grnDate || pi.updatedAt,
+        type: "PURCHASE INWARD",
+        partyName: pi.purchase?.account?.accountName || "-",
+        reference: pi.purchase?.billNo || "-",
+        qtyIn: Number(pi.qty || 0),
+        qtyOut: 0,
+        billAmount: Number(pi.amount || 0),
+        createdBy: pi.createdBy || "-",
+      });
+    });
+
+    return res.json({
+      success: true,
+      itemName: item.productName,
+      codeNo: item.itemCode,
+      group: item.productType || "-",
+      brand: item.irrigationBrand?.brandName || "-",
+      history,
+    });
+  } catch (error) {
+    console.error("IRRIGATION STOCK HISTORY ERROR:", error);
+    return sendError(res, 500, "Failed to fetch irrigation stock history");
+  }
+};
