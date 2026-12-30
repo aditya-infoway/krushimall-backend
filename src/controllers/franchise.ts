@@ -38,6 +38,16 @@ const validate = (data: any, password?: string) => {
   return null;
 };
 
+const findCompanyId = async (value: unknown) => {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const company = await prisma.company.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  return company?.id ?? null;
+};
+
 const withoutPassword = ({ password, ...rest }: any) => rest;
 
 const fail = (res: Response, error: any) => {
@@ -61,6 +71,11 @@ export const createFranchise = async (req: Request, res: Response) => {
     }
     const invalid = validate(data, body.password);
     if (invalid) return res.status(400).json({ message: invalid });
+
+    const companyId = await findCompanyId(body.companyId);
+    if (!companyId)
+      return res.status(400).json({ message: "Select a valid company" });
+    data.companyId = companyId;
 
     data.password = await bcrypt.hash(String(body.password), 10);
     data.createdById = (req as any).user.id;
@@ -139,6 +154,13 @@ export const updateFranchise = async (req: Request, res: Response) => {
     }
     const invalid = validate(data, body.password);
     if (invalid) return res.status(400).json({ message: invalid });
+
+    if (body.companyId !== undefined) {
+      const companyId = await findCompanyId(body.companyId);
+      if (!companyId)
+        return res.status(400).json({ message: "Select a valid company" });
+      data.companyId = companyId;
+    }
 
     // blank password = keep the old one
     if (body.password)
@@ -224,7 +246,6 @@ export const getMyFranchise = async (req: Request, res: Response) => {
     return fail(res, error);
   }
 };
-
 
 export const getPrefixes = async (req: Request, res: Response) => {
   try {

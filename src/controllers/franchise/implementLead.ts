@@ -36,7 +36,7 @@ export const createImplementLead = async (req: Request, res: Response) => {
     }
 
     const company = await prisma.company.findFirst({
-      where: { id: companyId, franchiseId },
+      where: { id: companyId, franchises: { some: { id: franchiseId } } },
       select: { id: true },
     });
     if (!company) {

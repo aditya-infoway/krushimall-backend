@@ -10,8 +10,10 @@ import {
   getImplementLeadPayments,
 } from "../../controllers/franchise/implementLead.js";
 import { generateFranchiseImplementQuotationPdf } from "../../controllers/franchise/implementQuotationPdf.js";
+import { verifyFranchise } from "../../middleware/verifyFranchise.js";
 
 const router = Router();
+router.use(verifyFranchise);
 
 // Create
 router.post("/", createImplementLead);
