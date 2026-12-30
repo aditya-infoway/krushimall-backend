@@ -2,7 +2,32 @@ import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
 
 const getFranchiseId = (req: Request): number => (req as any).franchise.id;
+const BARCODE_PREFIX = "TYITM"; // prefix yahan se badlo
+const BARCODE_DIGITS = 7;
 
+const getNextBarcode = async (franchiseId: number) => {
+  const rows = await prisma.tyreItem.findMany({
+    where: { franchiseId, barCode: { startsWith: BARCODE_PREFIX } },
+    select: { barCode: true },
+  });
+
+  const max = rows.reduce((m, r) => {
+    const n = Number(r.barCode!.slice(BARCODE_PREFIX.length));
+    return Number.isInteger(n) && n > m ? n : m;
+  }, 0);
+
+  return BARCODE_PREFIX + String(max + 1).padStart(BARCODE_DIGITS, "0");
+};
+
+export const getNextTyreBarcode = async (req: Request, res: Response) => {
+  try {
+    const barCode = await getNextBarcode(getFranchiseId(req));
+    return res.json({ success: true, barCode });
+  } catch (error) {
+    console.error("NEXT BARCODE ERROR:", error);
+    return res.status(500).json({ success: false, message: "Failed to generate barcode" });
+  }
+};
 // Create Tyre Item
 export const createTyreItem = async (req: Request, res: Response) => {
   try {
@@ -70,7 +95,17 @@ export const createTyreItem = async (req: Request, res: Response) => {
         .status(400)
         .json({ success: false, message: "Item Code already exists" });
     }
+const finalBarCode =
+  body.barCodeMode === "auto"
+    ? await getNextBarcode(franchiseId)
+    : barCode?.trim() || null;
 
+if (
+  finalBarCode &&
+  (await prisma.tyreItem.findFirst({ where: { franchiseId, barCode: finalBarCode } }))
+) {
+  return res.status(400).json({ success: false, message: "Barcode already exists" });
+}
     const item = await prisma.tyreItem.create({
       data: {
         franchiseId,
@@ -101,7 +136,7 @@ export const createTyreItem = async (req: Request, res: Response) => {
         mrp: mrp ? Number(mrp) : 0,
         openingStock: openingStock ? Number(openingStock) : 0,
         minimumStock: minimumStock ? Number(minimumStock) : 0,
-        barCode: barCode || null,
+      barCode: finalBarCode,
         warrantyMonths: warrantyMonths ? Number(warrantyMonths) : null,
         warrantyKm: warrantyKm ? Number(warrantyKm) : null,
         serialTracking: serialTracking || null,
@@ -213,7 +248,23 @@ export const updateTyreItem = async (req: Request, res: Response) => {
           .json({ success: false, message: "Item Code already exists" });
       }
     }
+let finalBarCode = body.barCode?.trim() || existing.barCode;
 
+if (body.barCodeMode === "auto") {
+  finalBarCode = existing.barCode?.startsWith(BARCODE_PREFIX)
+    ? existing.barCode
+    : await getNextBarcode(franchiseId);
+}
+
+if (
+  finalBarCode &&
+  finalBarCode !== existing.barCode &&
+  (await prisma.tyreItem.findFirst({
+    where: { franchiseId, barCode: finalBarCode, id: { not: id } },
+  }))
+) {
+  return res.status(400).json({ success: false, message: "Barcode already exists" });
+}
     const updated = await prisma.tyreItem.update({
       where: { id },
       data: {
@@ -258,7 +309,7 @@ export const updateTyreItem = async (req: Request, res: Response) => {
           body.minimumStock !== undefined
             ? Number(body.minimumStock)
             : existing.minimumStock,
-        barCode: body.barCode ?? existing.barCode,
+       barCode: finalBarCode,
         warrantyMonths:
           body.warrantyMonths !== undefined
             ? Number(body.warrantyMonths)

@@ -18,6 +18,7 @@ const PURCHASE_TYPE_CONFIG: Record<string, { type: string; field: string }> = {
   battery: { type: "BPCP", field: "batteryPurchaseId" },
   tyre: { type: "TYCP", field: "tyrePurchaseId" },
   implement: { type: "IPCP", field: "implementPurchaseId" },
+    irrigation: { type: "IRCP", field: "irrigationPurchaseId" },
 };
 
 const getPurchasePending = async (
@@ -43,6 +44,12 @@ const getPurchasePending = async (
       break;
     case "implement":
       purchase = await prisma.implementPurchase.findFirst({
+        where: { id, franchiseId },
+        include,
+      });
+      break;
+          case "irrigation":
+      purchase = await prisma.irrigationPurchase.findFirst({
         where: { id, franchiseId },
         include,
       });
@@ -79,6 +86,7 @@ export const getCashPayments = async (req: Request, res: Response) => {
         batteryPurchase: { select: { id: true, billNo: true } },
         tyrePurchase: { select: { id: true, billNo: true } },
         implementPurchase: { select: { id: true, billNo: true } },
+                irrigationPurchase: { select: { id: true, billNo: true } },
       },
     });
     res.json(payments);
@@ -102,6 +110,7 @@ export const getCashPaymentById = async (req: Request, res: Response) => {
         batteryPurchase: true,
         tyrePurchase: true,
         implementPurchase: true,
+                irrigationPurchase: true,
       },
     });
     if (!payment) return sendError(res, 404, "Cash Payment not found");
@@ -152,6 +161,7 @@ export const createCashPayment = async (req: Request, res: Response) => {
       batteryPurchaseId: null,
       tyrePurchaseId: null,
       implementPurchaseId: null,
+            irrigationPurchaseId: null,
     };
     let paymentType = "CP";
 

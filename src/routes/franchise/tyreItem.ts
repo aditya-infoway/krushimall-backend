@@ -6,6 +6,7 @@ import {
   getTyreItemById,
   updateTyreItem,
   deleteTyreItem,
+  getNextTyreBarcode
 } from "../../controllers/franchise/tyreItem.js";
 import { verifyFranchise } from "../../middleware/verifyFranchise.js";
 
@@ -17,6 +18,7 @@ router.use(verifyFranchise);
 router.post("/", createTyreItem);
 router.get("/", getTyreItems);
 router.get("/active", getActiveTyreItems);
+router.get("/next-barcode", getNextTyreBarcode);
 router.get("/:id", getTyreItemById);
 router.put("/:id", updateTyreItem);
 router.delete("/:id", deleteTyreItem);

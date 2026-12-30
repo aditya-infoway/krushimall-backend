@@ -283,7 +283,7 @@ export const createIrrigationPurchase = async (req: Request, res: Response) => {
           companyId: Number(companyId),
           financialYearId: Number(financialYearId),
           voucherNo,
-          type: "BPCP",
+                   type: "IRCP", // was "BPCP"
           date: purchase.purchaseDate ?? new Date(),
           cashAccountId: Number(cashAccountId),
           oppAccountId: Number(accountId),
@@ -309,7 +309,7 @@ export const createIrrigationPurchase = async (req: Request, res: Response) => {
           companyId: Number(companyId),
           financialYearId: Number(financialYearId),
           voucherNo,
-          type: "BPBP",
+                type: "IRBP", // was "BPBP"
           date: purchase.purchaseDate ?? new Date(),
           bankAccountId: Number(bankAccountId),
           oppAccountId: Number(accountId),
