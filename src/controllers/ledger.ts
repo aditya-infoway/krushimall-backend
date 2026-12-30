@@ -537,9 +537,7 @@ export const getLedgerDetails = async (req: Request, res: Response) => {
     const { search, fromDate, toDate } = req.query;
 
     const account = await prisma.account.findUnique({
-      where: {
-        id: accountId,
-      },
+      where: { id: accountId, franchiseId: null },
     });
 
     if (!account) {
@@ -587,42 +585,45 @@ export const getLedgerReport = async (req: Request, res: Response) => {
     const { search } = req.query;
 
     const accounts = await prisma.account.findMany({
-      where: search
-        ? {
-            OR: [
-              {
-                accountName: {
-                  contains: String(search),
-                  mode: "insensitive",
+      where: {
+        franchiseId: null,
+        ...(search
+          ? {
+              OR: [
+                {
+                  accountName: {
+                    contains: String(search),
+                    mode: "insensitive",
+                  },
                 },
-              },
-              {
-                group: {
-                  contains: String(search),
-                  mode: "insensitive",
+                {
+                  group: {
+                    contains: String(search),
+                    mode: "insensitive",
+                  },
                 },
-              },
-              {
-                address1: {
-                  contains: String(search),
-                  mode: "insensitive",
+                {
+                  address1: {
+                    contains: String(search),
+                    mode: "insensitive",
+                  },
                 },
-              },
-              {
-                city: {
-                  contains: String(search),
-                  mode: "insensitive",
+                {
+                  city: {
+                    contains: String(search),
+                    mode: "insensitive",
+                  },
                 },
-              },
-              {
-                state: {
-                  contains: String(search),
-                  mode: "insensitive",
+                {
+                  state: {
+                    contains: String(search),
+                    mode: "insensitive",
+                  },
                 },
-              },
-            ],
-          }
-        : {},
+              ],
+            }
+          : {}),
+      },
       orderBy: {
         accountName: "asc",
       },
@@ -676,24 +677,27 @@ export const exportLedgerReport = async (req: Request, res: Response) => {
     const { search } = req.query;
 
     const accounts = await prisma.account.findMany({
-      where: search
-        ? {
-            OR: [
-              {
-                accountName: {
-                  contains: String(search),
-                  mode: "insensitive",
+      where: {
+        franchiseId: null,
+        ...(search
+          ? {
+              OR: [
+                {
+                  accountName: {
+                    contains: String(search),
+                    mode: "insensitive",
+                  },
                 },
-              },
-              {
-                group: {
-                  contains: String(search),
-                  mode: "insensitive",
+                {
+                  group: {
+                    contains: String(search),
+                    mode: "insensitive",
+                  },
                 },
-              },
-            ],
-          }
-        : {},
+              ],
+            }
+          : {}),
+      },
       orderBy: {
         accountName: "asc",
       },
@@ -789,7 +793,7 @@ export const exportLedgerDetails = async (req: Request, res: Response) => {
     const { search, fromDate, toDate } = req.query;
 
     const account = await prisma.account.findUnique({
-      where: { id: accountId },
+       where: { id: accountId, franchiseId: null },
     });
 
     if (!account) {

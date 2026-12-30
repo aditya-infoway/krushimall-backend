@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
-import { computeClosing } from "../ledger.js";
+import { buildLedgerTransactions, signedOpening } from "./ledger.js";
 
 const getFranchise = (req: Request) => (req as any).franchise;
 
@@ -80,7 +80,14 @@ export const getFranchiseAccounts = async (req: Request, res: Response) => {
     if (withClosing) {
       data = await Promise.all(
         accounts.map(async (acc) => {
-          const closing = await computeClosing(acc);
+          const txns = await buildLedgerTransactions(
+            acc.id,
+            Number(franchise.id),
+          );
+          const closing = txns.reduce(
+            (s, t) => s + Number(t.debit || 0) - Number(t.credit || 0),
+            signedOpening(acc),
+          );
           return {
             ...acc,
             closingBalance: Math.abs(closing),
