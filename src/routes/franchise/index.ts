@@ -34,13 +34,13 @@ import irrigationItemRoutes from "./irrigationItem.js";
 import irrigationPurchaseRoutes from "./irrigationPurchase.js";
 import implementTestDriveRoutes from "./implementTestDrive.js";
 import implementFollowUpRoutes from "./implementFollowUp.js";
-
-
+import batteryBarcodeRoutes from "./batteryBarcode.js";
 
 const router = Router();
 
 router.use("/battery-brands", batteryBrandRoutes);
 router.use("/battery-items", batteryItemRoutes);
+router.use("/battery-barcode", batteryBarcodeRoutes);
 router.use("/battery-purchases", batteryPurchaseRoutes);
 router.use("/tyre-brands", tyreBrandRoutes);
 router.use("/tyre-items", tyreItemRoutes);

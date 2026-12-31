@@ -3872,6 +3872,7 @@ model BatteryItem {
   updatedAt         DateTime @updatedAt
 
   @@unique([franchiseId, itemCode])
+  @@unique([franchiseId, barCode])
   @@index([itemCode])
   @@index([brandId])
   @@index([status])
@@ -4069,6 +4070,7 @@ model TyreItem {
   franchise   Franchise? @relation(fields: [franchiseId], references: [id], onDelete: Restrict)
 
   @@unique([franchiseId, itemCode])
+  @@unique([franchiseId, barCode])
   @@index([franchiseId])
   @@index([brandId])
   @@index([status])

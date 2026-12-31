@@ -3,6 +3,56 @@ import prisma from "../../lib/prisma.js";
 
 const getFranchiseId = (req: Request): number => (req as any).franchise.id;
 
+export const BARCODE_PREFIX = "BATITM";
+const BARCODE_DIGITS = 7;
+
+export const getNextBarcode = async (franchiseId: number) => {
+  const rows = await prisma.batteryItem.findMany({
+    where: { franchiseId, barCode: { startsWith: BARCODE_PREFIX } },
+    select: { barCode: true },
+  });
+
+  const max = rows.reduce((m, r) => {
+    const n = Number(r.barCode!.slice(BARCODE_PREFIX.length));
+    return Number.isInteger(n) && n > m ? n : m;
+  }, 0);
+
+  return BARCODE_PREFIX + String(max + 1).padStart(BARCODE_DIGITS, "0");
+};
+
+export const checkManualBarcode = async (
+  franchiseId: number,
+  code: string,
+  excludeId?: number,
+): Promise<string | null> => {
+  if (code.startsWith(BARCODE_PREFIX)) {
+    return `${BARCODE_PREFIX} is reserved for auto barcodes`;
+  }
+  if (!/^[\x20-\x7E]{1,32}$/.test(code)) {
+    return "Barcode must be 1-32 English letters, numbers or symbols";
+  }
+  const clash = await prisma.batteryItem.findFirst({
+    where: {
+      franchiseId,
+      barCode: code,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+    },
+  });
+  return clash ? `Barcode already used by ${clash.batteryName}` : null;
+};
+
+export const getNextBatteryBarcode = async (req: Request, res: Response) => {
+  try {
+    const barCode = await getNextBarcode(getFranchiseId(req));
+    return res.json({ success: true, barCode });
+  } catch (error) {
+    console.error("NEXT BATTERY BARCODE ERROR:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to generate barcode" });
+  }
+};
+
 // Create Battery Item
 export const createBatteryItem = async (req: Request, res: Response) => {
   try {
@@ -29,6 +79,7 @@ export const createBatteryItem = async (req: Request, res: Response) => {
       openingStock,
       minimumStock,
       barCode,
+      barCodeMode,
       warrantyMonths,
       proRataMonths,
       vehicleVariant,
@@ -51,6 +102,8 @@ export const createBatteryItem = async (req: Request, res: Response) => {
       },
     });
 
+    const franchiseId = getFranchiseId(req);
+
     if (!brand) {
       return res.status(400).json({
         success: false,
@@ -66,6 +119,14 @@ export const createBatteryItem = async (req: Request, res: Response) => {
         success: false,
         message: "Item Code already exists",
       });
+    }
+
+    let finalBarCode: string | null = barCode?.trim() || null;
+    if (barCodeMode === "auto") {
+      finalBarCode = await getNextBarcode(franchiseId);
+    } else if (finalBarCode) {
+      const message = await checkManualBarcode(franchiseId, finalBarCode);
+      if (message) return res.status(400).json({ success: false, message });
     }
 
     const item = await prisma.batteryItem.create({
@@ -91,7 +152,7 @@ export const createBatteryItem = async (req: Request, res: Response) => {
         mrp: mrp ? Number(mrp) : 0,
         openingStock: openingStock ? Number(openingStock) : 0,
         minimumStock: minimumStock ? Number(minimumStock) : 0,
-        barCode: barCode || null,
+        barCode: finalBarCode,
         warrantyMonths: warrantyMonths ? Number(warrantyMonths) : null,
         proRataMonths: proRataMonths ? Number(proRataMonths) : null,
         vehicleVariant: vehicleVariant || null,
@@ -225,6 +286,28 @@ export const updateBatteryItem = async (req: Request, res: Response) => {
         .json({ success: false, message: "Item Code already exists" });
     }
 
+    const isAuto = !!existing.barCode?.startsWith(BARCODE_PREFIX);
+    const typed = body.barCode?.trim();
+    let finalBarCode = existing.barCode;
+
+    if (isAuto) {
+      if (
+        body.barCodeMode === "manual" &&
+        typed &&
+        typed !== existing.barCode
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Auto-generated barcode cannot be changed",
+        });
+      }
+    } else if (body.barCodeMode === "auto") {
+      finalBarCode = await getNextBarcode(franchiseId);
+    } else if (typed && typed !== existing.barCode) {
+      const message = await checkManualBarcode(franchiseId, typed, id);
+      if (message) return res.status(400).json({ success: false, message });
+      finalBarCode = typed;
+    }
     const updated = await prisma.batteryItem.update({
       where: { id },
       data: {
@@ -265,7 +348,7 @@ export const updateBatteryItem = async (req: Request, res: Response) => {
           body.minimumStock !== undefined
             ? Number(body.minimumStock)
             : existing.minimumStock,
-        barCode: body.barCode ?? existing.barCode,
+        barCode: finalBarCode,
         warrantyMonths:
           body.warrantyMonths !== undefined
             ? Number(body.warrantyMonths)
