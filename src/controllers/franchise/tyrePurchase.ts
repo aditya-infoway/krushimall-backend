@@ -837,3 +837,42 @@ export const getTyreStockHistory = async (req: Request, res: Response) => {
     return sendError(res, 500, "Failed to fetch tyre stock history");
   }
 };
+// ================= AVAILABLE SERIALS =================
+export const getTyreItemSerials = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const purchased = await prisma.tyrePurchaseItem.findMany({
+      where: { tyreItemId: id, franchiseId, status: "Inward" },
+      select: { serialNo: true, qty: true },
+    });
+
+    // Model name apne schema se match karo
+    const sold = await prisma.tyreSaleItem.findMany({
+      where: { tyreItemId: id, franchiseId },
+      select: { serialNo: true, qty: true },
+    });
+
+    const stock = new Map<string, number>();
+    for (const p of purchased) {
+      if (!p.serialNo) continue;
+      stock.set(p.serialNo, (stock.get(p.serialNo) || 0) + Number(p.qty || 0));
+    }
+    for (const s of sold) {
+      if (!s.serialNo || !stock.has(s.serialNo)) continue;
+      stock.set(s.serialNo, stock.get(s.serialNo)! - Number(s.qty || 0));
+    }
+
+    const data = Array.from(stock, ([serialNo, availableQty]) => ({
+      serialNo,
+      availableQty,
+    }));
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error("TYRE SERIALS ERROR:", error);
+    return sendError(res, 500, "Failed to fetch serial numbers");
+  }
+};

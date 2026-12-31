@@ -36,6 +36,10 @@ import implementTestDriveRoutes from "./implementTestDrive.js";
 import implementFollowUpRoutes from "./implementFollowUp.js";
 import batteryBarcodeRoutes from "./batteryBarcode.js";
 
+import franchiseTyreSalesRoutes from "./tyreSales.js";
+
+;
+
 const router = Router();
 
 router.use("/battery-brands", batteryBrandRoutes);
@@ -74,4 +78,5 @@ router.use("/enquiry-statuses", enquiryStatusRoutes);
 router.use("/finances", financeRoutes);
 router.use("/implement-test-drives", implementTestDriveRoutes);
 router.use("/implement-followups", implementFollowUpRoutes);
+router.use("/tyre-sales", franchiseTyreSalesRoutes)
 export default router;

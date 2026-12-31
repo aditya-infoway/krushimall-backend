@@ -4469,3 +4469,74 @@ model Franchise {
   @@index([companyId])
 
 }
+
+model TyreSale {
+  id              Int            @id @default(autoincrement())
+  franchiseId     Int
+  companyId       Int
+  financialYearId Int
+  accountId       Int
+  salesDate       DateTime?
+  salesBillNo     String
+  dueDate         DateTime?
+  terms           String         @default("Credit")
+  narration       String?
+  barcode         String?
+  cashAccountId   Int?
+  bankAccountId   Int?
+  cashAmount      Decimal        @default(0) @db.Decimal(12, 2)
+  bankAmount      Decimal        @default(0) @db.Decimal(12, 2)
+  pendingAmount   Decimal        @default(0) @db.Decimal(12, 2)
+  paymentMode     String?
+  chequeNo        String?
+  chequeDate      DateTime?
+  clearDate       DateTime?
+  bankNarration   String?
+  otherCharge     Decimal        @default(0) @db.Decimal(12, 2)
+  discount        Decimal        @default(0) @db.Decimal(12, 2)
+  totalQty        Int            @default(0)
+  totalAmount     Decimal        @default(0) @db.Decimal(12, 2)
+  totalGst        Decimal        @default(0) @db.Decimal(12, 2)
+  grandTotal      Decimal        @default(0) @db.Decimal(12, 2)
+  createdBy       String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  items           TyreSaleItem[]
+
+  @@unique([franchiseId, companyId, financialYearId, salesBillNo])
+}
+
+model TyreSaleItem {
+  id             Int      @id @default(autoincrement())
+  saleId         Int
+  sale           TyreSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  franchiseId    Int
+  tyreItemId     Int
+  itemName       String
+  itemCode       String
+  shortName      String?
+  hsnCode        String?
+  taxSlab        String?
+  tyreType       String?
+  construction   String?
+  tyreSize       String?
+  tyreWidth      String?
+  aspectRatio    String?
+  rimDiameter    String?
+  plyRating      String?
+  loadIndex      String?
+  speedRating    String?
+  tyrePosition   String?
+  treadPattern   String?
+  vehicleVariant String?
+  warrantyMonths Int?
+  warrantyKm     Int?
+  serialNo       String
+  qty            Int
+  ratePer        Decimal  @db.Decimal(12, 2)
+  gstPercent     Decimal  @db.Decimal(5, 2)
+  amount         Decimal  @db.Decimal(12, 2)
+  status         String   @default("Pending")
+
+  @@index([franchiseId, tyreItemId])
+}

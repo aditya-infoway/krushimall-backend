@@ -1,0 +1,392 @@
+import { Request, Response } from "express";
+import prisma from "../../lib/prisma.js";
+import { getFranchiseId, sendError, parseId } from "./utils.js";
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+class SaleError extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
+}
+
+const toDate = (v: any) => (v ? new Date(v) : null);
+const round = (n: number) => Number(n.toFixed(2));
+
+// Request body se sale data banao, totals server par calculate
+const buildSale = (body: any) => {
+  const { items, terms = "Credit" } = body;
+  if (!body.salesBillNo?.trim()) throw new SaleError("Invoice No is required");
+  if (!body.accountId) throw new SaleError("Please select a party");
+  if (!Array.isArray(items) || items.length === 0)
+    throw new SaleError("Please add at least one tyre item");
+
+  const rows = items.map((i: any) => {
+    const qty = Number(i.qty);
+    const ratePer = Number(i.ratePer);
+    const gstPercent = Number(i.gstPercent || 0);
+    const serialNo = String(i.serialNo || "").trim();
+    if (!i.tyreItemId || !serialNo)
+      throw new SaleError("Tyre item and serial no are required");
+    if (!Number.isInteger(qty) || qty < 1)
+      throw new SaleError(`Invalid qty for serial ${serialNo}`);
+    if (!(ratePer >= 0) || !(gstPercent >= 0))
+      throw new SaleError(`Invalid rate or GST for serial ${serialNo}`);
+
+    return {
+      tyreItemId: Number(i.tyreItemId),
+      itemName: i.itemName || "",
+      itemCode: i.itemCode || "",
+      shortName: i.shortName || null,
+      hsnCode: i.hsnCode || null,
+      taxSlab: i.taxSlab || null,
+      tyreType: i.tyreType || null,
+      construction: i.construction || null,
+      tyreSize: i.tyreSize || null,
+      tyreWidth: i.tyreWidth || null,
+      aspectRatio: i.aspectRatio || null,
+      rimDiameter: i.rimDiameter || null,
+      plyRating: i.plyRating || null,
+      loadIndex: i.loadIndex || null,
+      speedRating: i.speedRating || null,
+      tyrePosition: i.tyrePosition || null,
+      treadPattern: i.treadPattern || null,
+      vehicleVariant: i.vehicleVariant || null,
+      warrantyMonths: i.warrantyMonths ? Number(i.warrantyMonths) : null,
+      warrantyKm: i.warrantyKm ? Number(i.warrantyKm) : null,
+      serialNo,
+      qty,
+      ratePer,
+      gstPercent,
+      amount: round(qty * ratePer * (1 + gstPercent / 100)),
+    };
+  });
+
+  const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+  const totalAmount = round(rows.reduce((s, r) => s + r.qty * r.ratePer, 0));
+  const totalGst = round(
+    rows.reduce((s, r) => s + (r.qty * r.ratePer * r.gstPercent) / 100, 0),
+  );
+  const otherCharge = Number(body.otherCharge || 0);
+  const discount = Number(body.discount || 0);
+  const grandTotal = Math.max(
+    0,
+    round(totalAmount + otherCharge + totalGst - discount),
+  );
+
+  const hasCash = terms === "Cash" || terms === "Cash/Bank";
+  const hasBank = terms === "Bank" || terms === "Cash/Bank";
+  const cashAmount =
+    terms === "Cash"
+      ? grandTotal
+      : terms === "Cash/Bank"
+        ? Number(body.cashAmount || 0)
+        : 0;
+  const bankAmount =
+    terms === "Bank"
+      ? grandTotal
+      : terms === "Cash/Bank"
+        ? Number(body.bankAmount || 0)
+        : 0;
+
+  if (hasCash && !body.cashAccountId)
+    throw new SaleError("Please select a cash account");
+  if (hasBank && !body.bankAccountId)
+    throw new SaleError("Please select a bank account");
+  if (cashAmount < 0 || bankAmount < 0)
+    throw new SaleError("Amount cannot be negative");
+  if (round(cashAmount + bankAmount) > grandTotal)
+    throw new SaleError("Cash + Bank amount is more than Grand Total");
+
+  return {
+    rows,
+    data: {
+      accountId: Number(body.accountId),
+      salesDate: toDate(body.salesDate),
+      salesBillNo: body.salesBillNo.trim(),
+      dueDate: toDate(body.dueDate),
+      terms,
+      narration: body.narration || null,
+      barcode: body.barcode || null,
+      cashAccountId: hasCash ? Number(body.cashAccountId) : null,
+      bankAccountId: hasBank ? Number(body.bankAccountId) : null,
+      cashAmount,
+      bankAmount,
+      pendingAmount: round(grandTotal - cashAmount - bankAmount),
+      paymentMode: hasBank ? body.paymentMode || null : null,
+      chequeNo: hasBank ? body.chequeNo || null : null,
+      chequeDate: hasBank ? toDate(body.chequeDate) : null,
+      clearDate: hasBank ? toDate(body.clearDate) : null,
+      bankNarration: hasBank ? body.bankNarration || null : null,
+      otherCharge,
+      discount,
+      totalQty,
+      totalAmount,
+      totalGst,
+      grandTotal,
+    },
+  };
+};
+
+// Serial wise stock check (Inward purchase - sold)
+const checkStock = async (tx: Tx, franchiseId: number, rows: any[]) => {
+  const need = new Map<string, number>();
+  for (const r of rows) {
+    const key = `${r.tyreItemId}|${r.serialNo}`;
+    need.set(key, (need.get(key) || 0) + r.qty);
+  }
+
+  for (const [key, qty] of need) {
+    const sep = key.indexOf("|");
+    const where = {
+      franchiseId,
+      tyreItemId: Number(key.slice(0, sep)),
+      serialNo: key.slice(sep + 1),
+    };
+    const bought = await tx.tyrePurchaseItem.aggregate({
+      where: { ...where, status: "Inward" },
+      _sum: { qty: true },
+    });
+    const sold = await tx.tyreSaleItem.aggregate({
+      where,
+      _sum: { qty: true },
+    });
+    const available =
+      Number(bought._sum.qty || 0) - Number(sold._sum.qty || 0);
+    if (qty > available)
+      throw new SaleError(
+        `Serial ${where.serialNo}: only ${available} qty available`,
+      );
+  }
+};
+
+// Account balance: Dr = plus, Cr = minus
+const adjustAccount = async (
+  tx: Tx,
+  franchiseId: number,
+  accountId: number | null,
+  debit: number,
+) => {
+  if (!accountId) return;
+  const acc = await tx.account.findFirst({
+    where: { id: accountId, franchiseId },
+  });
+  if (!acc) throw new SaleError("Account not found", 404);
+  if (!debit) return;
+
+  const current = Number(acc.closingBalance || 0);
+  const next = round((acc.drCr === "Cr" ? -current : current) + debit);
+  await tx.account.update({
+    where: { id: accountId },
+    data: { closingBalance: Math.abs(next), drCr: next < 0 ? "Cr" : "Dr" },
+  });
+};
+
+// sign = 1 lagao, -1 reverse karo
+const postAccounts = async (
+  tx: Tx,
+  franchiseId: number,
+  sale: any,
+  sign: 1 | -1,
+) => {
+  await adjustAccount(
+    tx,
+    franchiseId,
+    sale.accountId,
+    sign * Number(sale.pendingAmount),
+  );
+  await adjustAccount(
+    tx,
+    franchiseId,
+    sale.cashAccountId,
+    sign * Number(sale.cashAmount),
+  );
+  await adjustAccount(
+    tx,
+    franchiseId,
+    sale.bankAccountId,
+    sign * Number(sale.bankAmount),
+  );
+};
+
+const handleError = (res: Response, error: any, fallback: string) => {
+  if (error instanceof SaleError)
+    return sendError(res, error.status, error.message);
+  if (error.code === "P2002")
+    return sendError(res, 400, "Invoice No already exists");
+  if (error.code === "P2034")
+    return sendError(res, 409, "Stock is being updated, please try again");
+  console.error(fallback, error);
+  return sendError(res, 500, fallback);
+};
+
+export const createTyreSale = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const { data, rows } = buildSale(req.body);
+
+    const sale = await prisma.$transaction(
+      async (tx) => {
+        await checkStock(tx, franchiseId, rows);
+        const created = await tx.tyreSale.create({
+          data: {
+            ...data,
+            franchiseId,
+            companyId: Number(req.body.companyId),
+            financialYearId: Number(req.body.financialYearId),
+            createdBy: (req as any).franchise?.name || "Franchise",
+            items: { create: rows.map((r) => ({ ...r, franchiseId })) },
+          },
+          include: { items: true },
+        });
+        await postAccounts(tx, franchiseId, created, 1);
+        return created;
+      },
+      { isolationLevel: "Serializable" },
+    );
+
+    return res.status(201).json({ success: true, data: sale });
+  } catch (error) {
+    return handleError(res, error, "Failed to create tyre sale");
+  }
+};
+
+export const updateTyreSale = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+    const { data, rows } = buildSale(req.body);
+
+    const sale = await prisma.$transaction(
+      async (tx) => {
+        const existing = await tx.tyreSale.findFirst({
+          where: { id, franchiseId },
+        });
+        if (!existing) throw new SaleError("Tyre sale not found", 404);
+
+        await postAccounts(tx, franchiseId, existing, -1);
+        await tx.tyreSaleItem.deleteMany({ where: { saleId: id } });
+        await checkStock(tx, franchiseId, rows);
+
+        const updated = await tx.tyreSale.update({
+          where: { id },
+          data: {
+            ...data,
+            items: { create: rows.map((r) => ({ ...r, franchiseId })) },
+          },
+          include: { items: true },
+        });
+        await postAccounts(tx, franchiseId, updated, 1);
+        return updated;
+      },
+      { isolationLevel: "Serializable" },
+    );
+
+    return res.json({ success: true, data: sale });
+  } catch (error) {
+    return handleError(res, error, "Failed to update tyre sale");
+  }
+};
+
+export const getTyreSales = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const sales = await prisma.tyreSale.findMany({
+      where: { franchiseId },
+      include: { items: true },
+      orderBy: { id: "desc" },
+    });
+    const accounts = await prisma.account.findMany({
+      where: { franchiseId, id: { in: sales.map((s) => s.accountId) } },
+    });
+    const data = sales.map((s) => ({
+      ...s,
+      account: accounts.find((a) => a.id === s.accountId) || null,
+    }));
+    return res.json({ success: true, data });
+  } catch (error) {
+    return handleError(res, error, "Failed to fetch tyre sales");
+  }
+};
+
+export const getTyreSaleById = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    const sale = await prisma.tyreSale.findFirst({
+      where: { id, franchiseId },
+      include: { items: true },
+    });
+    if (!sale) return sendError(res, 404, "Tyre sale not found");
+    return res.json({ success: true, data: sale });
+  } catch (error) {
+    return handleError(res, error, "Failed to fetch tyre sale");
+  }
+};
+
+export const deleteTyreSale = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, "Invalid id");
+
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.tyreSale.findFirst({
+        where: { id, franchiseId },
+      });
+      if (!existing) throw new SaleError("Tyre sale not found", 404);
+      await postAccounts(tx, franchiseId, existing, -1);
+      await tx.tyreSale.delete({ where: { id } });
+    });
+
+    return res.json({ success: true, message: "Tyre sale deleted" });
+  } catch (error) {
+    return handleError(res, error, "Failed to delete tyre sale");
+  }
+};
+export const getAvailableStock = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const saleId = Number(req.query.saleId) || 0; // edit wala bill
+
+    const bought = await prisma.tyrePurchaseItem.findMany({
+      where: { franchiseId, status: "Inward" },
+      select: { tyreItemId: true, serialNo: true, qty: true },
+    });
+    const sold = await prisma.tyreSaleItem.findMany({
+      where: { franchiseId, saleId: { not: saleId } },
+      select: { tyreItemId: true, serialNo: true, qty: true },
+    });
+
+    const stock = new Map<
+      string,
+      { tyreItemId: number; serialNo: string; availableQty: number }
+    >();
+    for (const p of bought) {
+      if (!p.tyreItemId || !p.serialNo) continue;
+      const key = `${p.tyreItemId}|${p.serialNo}`;
+      const row = stock.get(key) || {
+        tyreItemId: p.tyreItemId,
+        serialNo: p.serialNo,
+        availableQty: 0,
+      };
+      row.availableQty += Number(p.qty || 0);
+      stock.set(key, row);
+    }
+    for (const s of sold) {
+      const row = stock.get(`${s.tyreItemId}|${s.serialNo}`);
+      if (row) row.availableQty -= Number(s.qty || 0);
+    }
+
+    const data = [...stock.values()].filter((r) => r.availableQty > 0);
+    return res.json({ success: true, data });
+  } catch (error) {
+    return handleError(res, error, "Failed to fetch tyre stock");
+  }
+};
