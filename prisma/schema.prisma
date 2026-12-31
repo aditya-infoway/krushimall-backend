@@ -25,6 +25,7 @@ model Admin {
   createdAt   DateTime @default(now())
 
   franchises  Franchise[]
+  vendorAdmins VendorAdmin[]
 
 }
 
@@ -2568,7 +2569,7 @@ model UsedWebsiteVariant {
   // ==========================
   agreed               Boolean          @default(false)
   enquiries            WebsiteEnquiry[]
-    wishlistedBy Wishlist[] 
+  wishlistedBy Wishlist[] 
 }
 
 model VendorCategory {
@@ -2590,6 +2591,21 @@ model VendorAdmin {
   name     String?
   email    String  @unique
   password String
+  vendorCode      String?  @unique
+  ownerName       String?
+  mobile          String?
+  alternateMobile String?
+  gstNumber       String?
+  panNumber       String?
+  country         String   @default("India")
+  state           String?
+  district        String?
+  city            String?
+  pincode         String?
+  address         String?
+  isActive        Boolean  @default(true)
+  createdById     Int?
+  createdBy       Admin?   @relation(fields: [createdById], references: [id])
 
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt

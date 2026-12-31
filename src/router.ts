@@ -64,10 +64,10 @@ import implementFollowUpRoutes from "./routes/implementFollowUpRoutes.js";
 import implementTestdriveRoutes from "./routes/implementTestDriveRoutes.js";
 import implementVariantMasterRoutes from "./routes/implementvariantmaster.js";
 import EquipmentVariantRoutes from "./routes/equipmentVariant.js";
-import batteryPurchaseRoutes from "./routes/franchise/batteryPurchase.js";
-import tyrePurchaseRoutes from "./routes/franchise/tyrePurchase.js";
 import franchiseRoutes from "./routes/franchise.js";
 import franchisesRoutes from "./routes/franchise/index.js";
+import vendorAdminAccountRoutes from "./routes/vendorAdminAccount.js";
+
 
 const router = Router();
 
@@ -137,10 +137,8 @@ router.use("/implement-test-drives", implementTestdriveRoutes);
 router.use("/implement-variant-master", implementVariantMasterRoutes);
 router.use("/equipmentVariant", EquipmentVariantRoutes);
 
-router.use("/battery-purchases", batteryPurchaseRoutes);
-
-router.use("/tyre-purchases", tyrePurchaseRoutes);
 router.use("/franchise", franchiseRoutes);
+router.use("/vendor-admins", vendorAdminAccountRoutes);
 
 router.use("/franchises", franchisesRoutes);
 
