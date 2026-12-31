@@ -454,7 +454,25 @@ export const getTyreSaleById = async (req: Request, res: Response) => {
       include: { items: true },
     });
     if (!sale) return sendError(res, 404, "Tyre sale not found");
-    return res.json({ success: true, data: sale });
+
+    const ids = [sale.accountId, sale.cashAccountId, sale.bankAccountId].filter(
+      (x): x is number => !!x,
+    );
+    const accounts = await prisma.account.findMany({
+      where: { franchiseId, id: { in: ids } },
+    });
+    const find = (accId: number | null) =>
+      accounts.find((a) => a.id === accId) || null;
+
+    return res.json({
+      success: true,
+      data: {
+        ...sale,
+        account: find(sale.accountId),
+        cashAccount: find(sale.cashAccountId),
+        bankAccount: find(sale.bankAccountId),
+      },
+    });
   } catch (error) {
     return handleError(res, error, "Failed to fetch tyre sale");
   }

@@ -23,6 +23,7 @@ export const buildLedgerTransactions = async (
     cashReceipts,
     bankReceipts,
     tyreSales,
+        batterySales,
   ] = await Promise.all([
     prisma.cashPayment.findMany({
       where: {
@@ -76,6 +77,9 @@ export const buildLedgerTransactions = async (
       include: { bankAccount: true, oppAccount: true },
     }),
     prisma.tyreSale.findMany({
+      where: { accountId, franchiseId },
+    }),
+        prisma.batterySale.findMany({
       where: { accountId, franchiseId },
     }),
   ]);
@@ -247,6 +251,19 @@ export const buildLedgerTransactions = async (
       billNo: item.salesBillNo,
       type: "TYRE SALES",
       particulars: "Tyre Sales",
+      debit: Number(item.grandTotal || 0),
+      credit: 0,
+    });
+  });
+    // Battery Sales (Customer Ledger -> Debit)
+  batterySales.forEach((item) => {
+    transactions.push({
+      createdAt: item.createdAt,
+      date: item.salesDate ?? item.createdAt,
+      voucherNo: "-",
+      billNo: item.salesBillNo,
+      type: "BATTERY SALES",
+      particulars: "Battery Sales",
       debit: Number(item.grandTotal || 0),
       credit: 0,
     });

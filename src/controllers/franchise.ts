@@ -227,6 +227,7 @@ export const updateMyFranchise = async (req: Request, res: Response) => {
 // ---------- franchise's own profile ----------
 const PREFIX_FOR = [
   "BATTERY_PURCHASE",
+  "BATTERY_SALES",
   "TYRE_PURCHASE",
     "TYRE_SALES",
   "IRRIGATION_PURCHASE",

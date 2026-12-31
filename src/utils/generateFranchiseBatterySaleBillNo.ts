@@ -1,5 +1,6 @@
-// src/utils/generateFranchiseBatterySaleBillNo.ts
 import prisma from "../lib/prisma.js";
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 /**
  * Franchise-scoped Battery Sales bill number generator.
@@ -10,13 +11,16 @@ export const generateFranchiseBatterySaleBillNo = async (
   companyId: number,
   financialYearId: number,
   franchiseId: number,
+  tx?: Tx,
 ): Promise<string> => {
-  const prefixMaster = await prisma.profilePrefix.findFirst({
+  const db = tx ?? prisma;
+
+  const prefixMaster = await db.profilePrefix.findFirst({
     where: { prefixFor: "BATTERY_SALES", franchiseId },
   });
   const prefix = prefixMaster?.prefix?.trim() || "";
 
-  const currentFY = await prisma.financialYear.findUnique({
+  const currentFY = await db.financialYear.findUnique({
     where: { id: financialYearId },
   });
   if (!currentFY) throw new Error("Financial Year not found");
@@ -29,33 +33,28 @@ export const generateFranchiseBatterySaleBillNo = async (
   }
   const financialYear = `${startYear.slice(-2)}-${endYear.slice(-2)}`;
 
-  return await prisma.$transaction(async (tx) => {
-    const sales = await tx.batterySale.findMany({
-      where: {
-        companyId,
-        financialYearId,
-        franchiseId,
-        OR: [
-          { salesBillNo: { startsWith: `${financialYear}/` } },
-          { salesBillNo: { contains: `/${financialYear}/` } },
-        ],
-      },
-      select: { salesBillNo: true },
-    });
-
-    const numberRegex = new RegExp(`(?:^|/)${financialYear}/(\\d+)$`);
-    let maxNumber = 0;
-    for (const s of sales) {
-      const match = String(s.salesBillNo).match(numberRegex);
-      if (match) {
-        const n = Number(match[1]);
-        if (n > maxNumber) maxNumber = n;
-      }
-    }
-
-    const nextNumber = String(maxNumber + 1).padStart(3, "0");
-    return prefix
-      ? `${prefix}/${financialYear}/${nextNumber}`
-      : `${financialYear}/${nextNumber}`;
+  const sales = await db.batterySale.findMany({
+    where: {
+      companyId,
+      financialYearId,
+      franchiseId,
+      OR: [
+        { salesBillNo: { startsWith: `${financialYear}/` } },
+        { salesBillNo: { contains: `/${financialYear}/` } },
+      ],
+    },
+    select: { salesBillNo: true },
   });
+
+  const numberRegex = new RegExp(`(?:^|/)${financialYear}/(\\d+)$`);
+  let maxNumber = 0;
+  for (const s of sales) {
+    const match = String(s.salesBillNo).match(numberRegex);
+    if (match) maxNumber = Math.max(maxNumber, Number(match[1]));
+  }
+
+  const nextNumber = String(maxNumber + 1).padStart(3, "0");
+  return prefix
+    ? `${prefix}/${financialYear}/${nextNumber}`
+    : `${financialYear}/${nextNumber}`;
 };
