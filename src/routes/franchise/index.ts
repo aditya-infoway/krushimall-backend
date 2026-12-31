@@ -38,7 +38,7 @@ import batteryBarcodeRoutes from "./batteryBarcode.js";
 
 import franchiseTyreSalesRoutes from "./tyreSales.js";
 
-;
+
 
 const router = Router();
 

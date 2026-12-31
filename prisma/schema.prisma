@@ -1650,7 +1650,7 @@ model CashReceipt {
   implementLeadId Int?
   implementLead   ImplementLead? @relation(fields: [implementLeadId], references: [id])
   lead Lead? @relation(fields: [leadId], references: [id])
-
+    tyreSaleId Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   createdType String?
@@ -1666,6 +1666,7 @@ model CashReceipt {
 
   @@unique([franchiseId, voucherNo])
   @@index([franchiseId])
+  @@index([tyreSaleId])
 }
 
 model BankReceipt {
@@ -1715,12 +1716,13 @@ model BankReceipt {
 
   franchiseId Int?
   franchise   Franchise? @relation(fields: [franchiseId], references: [id])
-
+    tyreSaleId Int?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([franchiseId, voucherNo])
   @@index([franchiseId])
+    @@index([tyreSaleId])
 }
 
 model Branch {
@@ -4513,8 +4515,12 @@ model TyreSale {
   totalQty        Int            @default(0)
   totalAmount     Decimal        @default(0) @db.Decimal(12, 2)
   totalGst        Decimal        @default(0) @db.Decimal(12, 2)
+  cgst            Decimal        @default(0) @db.Decimal(12, 2)
+  sgst            Decimal        @default(0) @db.Decimal(12, 2)
+  igst            Decimal        @default(0) @db.Decimal(12, 2)
   grandTotal      Decimal        @default(0) @db.Decimal(12, 2)
   createdBy       String?
+    createdType     String?        @default("FRANCHISE")
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   items           TyreSaleItem[]

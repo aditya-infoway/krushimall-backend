@@ -6,7 +6,8 @@ import {
   getTyreSaleById,
   updateTyreSale,
   deleteTyreSale,
-  getAvailableStock
+  getAvailableStock,
+  getTyreSaleBillNo
 } from "../../controllers/franchise/tyreSales.js";
 import { getTyreItemSerials } from "../../controllers/franchise/tyrePurchase.js";
 
@@ -18,6 +19,7 @@ router.get("/serials/:id", getTyreItemSerials);
 router.post("/", createTyreSale);
 router.get("/", getTyreSales);
 router.get("/available-stock", getAvailableStock);
+router.get("/bill-no", getTyreSaleBillNo);
 router.get("/:id", getTyreSaleById);
 router.put("/:id", updateTyreSale);
 router.delete("/:id", deleteTyreSale);

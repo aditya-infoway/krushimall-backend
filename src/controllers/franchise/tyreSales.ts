@@ -1,7 +1,69 @@
 import { Request, Response } from "express";
 import prisma from "../../lib/prisma.js";
 import { getFranchiseId, sendError, parseId } from "./utils.js";
+import { generateFranchiseTyreSalesBillNo } from "../../utils/generateFranchiseTyreSalesBillNo.js";
+import { generateFranchiseCashReceiptVoucher } from "../../utils/generateFranchiseCashReceiptVoucher.js";
+import { generateFranchiseBankReceiptVoucher } from "../../utils/generateFranchiseBankReceiptVoucher.js";
 
+const syncReceipts = async (tx: Tx, franchiseId: number, sale: any) => {
+  const where = { tyreSaleId: sale.id, franchiseId };
+  const oldCash = await tx.cashReceipt.findFirst({ where });
+  const oldBank = await tx.bankReceipt.findFirst({ where });
+  await tx.cashReceipt.deleteMany({ where });
+  await tx.bankReceipt.deleteMany({ where });
+
+  const common = {
+    companyId: sale.companyId,
+    financialYearId: sale.financialYearId,
+    date: sale.salesDate ?? new Date(),
+    oppAccountId: sale.accountId,
+    narration: `Tyre Sale ${sale.salesBillNo}`,
+    createdBy: sale.createdBy,
+    createdType: "FRANCHISE",
+    franchiseId,
+    tyreSaleId: sale.id,
+  };
+
+  if (Number(sale.cashAmount) > 0) {
+    await tx.cashReceipt.create({
+      data: {
+        ...common,
+        type: "TYCR",
+        cashAccountId: sale.cashAccountId,
+        amount: Number(sale.cashAmount),
+        voucherNo:
+          oldCash?.voucherNo ??
+          (await generateFranchiseCashReceiptVoucher(
+            sale.companyId,
+            sale.financialYearId,
+            franchiseId,
+          )),
+      },
+    });
+  }
+
+  if (Number(sale.bankAmount) > 0) {
+    await tx.bankReceipt.create({
+      data: {
+        ...common,
+        type: "TYBR",
+        bankAccountId: sale.bankAccountId,
+        amount: Number(sale.bankAmount),
+        paymentType: sale.paymentMode || "CHEQUE",
+        chequeNo: sale.chequeNo,
+        chequeDate: sale.chequeDate,
+        chequeClearDate: sale.clearDate,
+        voucherNo:
+          oldBank?.voucherNo ??
+          (await generateFranchiseBankReceiptVoucher(
+            sale.companyId,
+            sale.financialYearId,
+            franchiseId,
+          )),
+      },
+    });
+  }
+};
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 class SaleError extends Error {
@@ -19,7 +81,7 @@ const round = (n: number) => Number(n.toFixed(2));
 // Request body se sale data banao, totals server par calculate
 const buildSale = (body: any) => {
   const { items, terms = "Credit" } = body;
-  if (!body.salesBillNo?.trim()) throw new SaleError("Invoice No is required");
+
   if (!body.accountId) throw new SaleError("Please select a party");
   if (!Array.isArray(items) || items.length === 0)
     throw new SaleError("Please add at least one tyre item");
@@ -106,7 +168,7 @@ const buildSale = (body: any) => {
     data: {
       accountId: Number(body.accountId),
       salesDate: toDate(body.salesDate),
-      salesBillNo: body.salesBillNo.trim(),
+
       dueDate: toDate(body.dueDate),
       terms,
       narration: body.narration || null,
@@ -154,8 +216,7 @@ const checkStock = async (tx: Tx, franchiseId: number, rows: any[]) => {
       where,
       _sum: { qty: true },
     });
-    const available =
-      Number(bought._sum.qty || 0) - Number(sold._sum.qty || 0);
+    const available = Number(bought._sum.qty || 0) - Number(sold._sum.qty || 0);
     if (qty > available)
       throw new SaleError(
         `Serial ${where.serialNo}: only ${available} qty available`,
@@ -222,33 +283,102 @@ const handleError = (res: Response, error: any, fallback: string) => {
   console.error(fallback, error);
   return sendError(res, 500, fallback);
 };
+export const getTyreSaleBillNo = async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    const { companyId, financialYearId } = req.query;
+    if (!companyId || !financialYearId) {
+      return sendError(res, 400, "Company and financial year are required");
+    }
 
+    const billNo = await generateFranchiseTyreSalesBillNo(
+      Number(companyId),
+      Number(financialYearId),
+      franchiseId,
+    );
+    return res.json({ success: true, billNo });
+  } catch (error) {
+    console.error(error);
+    return sendError(res, 500, "Failed to generate bill no");
+  }
+};
+const splitGst = async (
+  tx: Tx,
+  franchiseId: number,
+  companyId: number,
+  accountId: number,
+  totalGst: number,
+) => {
+  const company = await tx.company.findUnique({ where: { id: companyId } });
+  const party = await tx.account.findFirst({
+    where: { id: accountId, franchiseId },
+  });
+  if (!company?.stateCode || !party?.stateCode)
+    throw new SaleError("State is missing for the company or party");
+
+  if (company.stateCode !== party.stateCode)
+    return { cgst: 0, sgst: 0, igst: totalGst };
+
+  const cgst = round(totalGst / 2);
+  return { cgst, sgst: round(totalGst - cgst), igst: 0 };
+};
 export const createTyreSale = async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
     const { data, rows } = buildSale(req.body);
+    const companyId = Number(req.body.companyId);
+    const financialYearId = Number(req.body.financialYearId);
+    if (!companyId || !financialYearId)
+      throw new SaleError("Company and financial year are required");
 
-    const sale = await prisma.$transaction(
-      async (tx) => {
-        await checkStock(tx, franchiseId, rows);
-        const created = await tx.tyreSale.create({
-          data: {
-            ...data,
+    const saveSale = () =>
+      prisma.$transaction(
+        async (tx) => {
+          await checkStock(tx, franchiseId, rows);
+          const salesBillNo = await generateFranchiseTyreSalesBillNo(
+            companyId,
+            financialYearId,
             franchiseId,
-            companyId: Number(req.body.companyId),
-            financialYearId: Number(req.body.financialYearId),
-            createdBy: (req as any).franchise?.name || "Franchise",
-            items: { create: rows.map((r) => ({ ...r, franchiseId })) },
-          },
-          include: { items: true },
-        });
-        await postAccounts(tx, franchiseId, created, 1);
-        return created;
-      },
-      { isolationLevel: "Serializable" },
-    );
+            tx,
+          );
+          const gst = await splitGst(
+            tx,
+            franchiseId,
+            companyId,
+            data.accountId,
+            data.totalGst,
+          );
+          const created = await tx.tyreSale.create({
+            data: {
+              ...data,
+              ...gst,
+              salesBillNo,
+              franchiseId,
+              companyId,
+              financialYearId,
+              createdBy: (req as any).franchise?.name || "Franchise",
+              createdType: "FRANCHISE",
+              items: { create: rows.map((r) => ({ ...r, franchiseId })) },
+            },
+            include: { items: true },
+          });
+          await postAccounts(tx, franchiseId, created, 1);
+          await syncReceipts(tx, franchiseId, created);
+          return created;
+        },
+        { isolationLevel: "Serializable", timeout: 15000 },
+      );
 
-    return res.status(201).json({ success: true, data: sale });
+    // Retry on a write conflict or duplicate bill number
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const sale = await saveSale();
+        return res.status(201).json({ success: true, data: sale });
+      } catch (error: any) {
+        const retryable = error.code === "P2034" || error.code === "P2002";
+        if (!retryable || attempt >= 3) throw error;
+      }
+    }
   } catch (error) {
     return handleError(res, error, "Failed to create tyre sale");
   }

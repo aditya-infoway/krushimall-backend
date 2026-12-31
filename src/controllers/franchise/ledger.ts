@@ -22,6 +22,7 @@ export const buildLedgerTransactions = async (
     contras,
     cashReceipts,
     bankReceipts,
+    tyreSales,
   ] = await Promise.all([
     prisma.cashPayment.findMany({
       where: {
@@ -73,6 +74,9 @@ export const buildLedgerTransactions = async (
         OR: [{ bankAccountId: accountId }, { oppAccountId: accountId }],
       },
       include: { bankAccount: true, oppAccount: true },
+    }),
+    prisma.tyreSale.findMany({
+      where: { accountId, franchiseId },
     }),
   ]);
 
@@ -234,7 +238,19 @@ export const buildLedgerTransactions = async (
       credit: isOpp ? Number(item.amount) : 0,
     });
   });
-
+  // Tyre Sales (Customer Ledger -> Debit)
+  tyreSales.forEach((item) => {
+    transactions.push({
+      createdAt: item.createdAt,
+      date: item.salesDate ?? item.createdAt,
+      voucherNo: "-",
+      billNo: item.salesBillNo,
+      type: "TYRE SALES",
+      particulars: "Tyre Sales",
+      debit: Number(item.grandTotal || 0),
+      credit: 0,
+    });
+  });
   // Sort — date, then created time
   transactions.sort((a, b) => {
     const dateA = new Date(a.date).getTime();

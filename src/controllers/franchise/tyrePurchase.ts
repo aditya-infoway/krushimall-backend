@@ -302,10 +302,10 @@ export const createTyrePurchase = async (req: Request, res: Response) => {
     // Bank voucher (TYBP)
     if (terms?.toLowerCase() === "bank" && bankAccountId) {
       const voucherNo = await generateFranchiseBankPaymentVoucher(
-  Number(companyId),
-  Number(financialYearId),
-  franchiseId,
-);
+        Number(companyId),
+        Number(financialYearId),
+        franchiseId,
+      );
       await prisma.bankPayment.create({
         data: {
           companyId: Number(companyId),
@@ -410,7 +410,48 @@ export const updateTyrePurchase = async (req: Request, res: Response) => {
       }
     }
 
-    await prisma.tyrePurchaseItem.deleteMany({ where: { purchaseId: id } });
+    const oldItems = await prisma.tyrePurchaseItem.findMany({
+      where: { purchaseId: id, status: "Inward" },
+    });
+    const keyOf = (tyreItemId: any, serialNo: any) =>
+      `${Number(tyreItemId)}|${String(serialNo || "").trim()}`;
+
+    // A tyre that is already sold cannot be removed or changed
+    const newKeys = new Set(
+      (items || []).map((i: any) => keyOf(i.tyreItemId, i.serialNo)),
+    );
+    for (const old of oldItems) {
+      if (newKeys.has(keyOf(old.tyreItemId, old.serialNo))) continue;
+      const sold = await prisma.tyreSaleItem.findFirst({
+        where: {
+          franchiseId,
+          tyreItemId: Number(old.tyreItemId),
+          serialNo: old.serialNo || "",
+        },
+      });
+      if (sold)
+        return sendError(
+          res,
+          400,
+          `Serial ${old.serialNo} is already sold and cannot be removed or changed`,
+        );
+    }
+
+    const inwarded = new Map(
+      oldItems.map((i) => [
+        keyOf(i.tyreItemId, i.serialNo),
+        {
+          status: i.status,
+          location: i.location,
+          grnNumber: i.grnNumber,
+          grnDate: i.grnDate,
+          grnRecordDate: i.grnRecordDate,
+          createdById: i.createdById,
+          createdBy: i.createdBy,
+          createdType: i.createdType,
+        },
+      ]),
+    );
 
     const updated = await prisma.tyrePurchase.update({
       where: { id },
@@ -440,6 +481,7 @@ export const updateTyrePurchase = async (req: Request, res: Response) => {
         igst: Number(igst || 0),
         grandTotal: Number(grandTotal || 0),
         items: {
+          deleteMany: {},
           create: items.map((item: any) => ({
             tyreItemId: item.tyreItemId ? Number(item.tyreItemId) : null,
             itemName: item.itemName || item.item || "",
@@ -469,6 +511,7 @@ export const updateTyrePurchase = async (req: Request, res: Response) => {
             amount: Number(item.amount),
             serialNo: item.serialNo ? String(item.serialNo).trim() : null,
             franchiseId,
+            ...inwarded.get(keyOf(item.tyreItemId, item.serialNo)),
           })),
         },
       },
@@ -746,10 +789,19 @@ export const getTyreStockInventory = async (req: Request, res: Response) => {
         (inwardMap.get(pi.tyreItemId) || 0) + Number(pi.qty || 0),
       );
     });
-
+    const soldItems = await prisma.tyreSaleItem.groupBy({
+      by: ["tyreItemId"],
+      where: { franchiseId },
+      _sum: { qty: true },
+    });
+    const soldMap = new Map(
+      soldItems.map((s) => [s.tyreItemId, Number(s._sum.qty || 0)]),
+    );
     const data = items.map((item) => {
       const inwardQty = inwardMap.get(item.id) || 0;
+
       const opStock = Number(item.openingStock || 0);
+      const outwardQty = soldMap.get(item.id) || 0;
       return {
         id: item.id,
         itemName: item.tyreName,
@@ -762,7 +814,8 @@ export const getTyreStockInventory = async (req: Request, res: Response) => {
         mrp: Number(item.mrp || 0),
         opStock,
         inwardQty,
-        currentStock: opStock + inwardQty,
+        outwardQty,
+        currentStock: opStock + inwardQty - outwardQty,
         unit: item.unit || "PCS",
         brand: item.tyreBrand?.brandName || "",
         status: item.status,
@@ -823,7 +876,34 @@ export const getTyreStockHistory = async (req: Request, res: Response) => {
         createdBy: pi.createdBy || "-",
       });
     });
+    const saleItems = await prisma.tyreSaleItem.findMany({
+      where: { tyreItemId: id, franchiseId },
+      include: { sale: true },
+    });
+    const parties = await prisma.account.findMany({
+      where: {
+        franchiseId,
+        id: { in: saleItems.map((s) => s.sale.accountId) },
+      },
+    });
 
+    saleItems.forEach((si) => {
+      history.push({
+        date: si.sale.salesDate || si.sale.createdAt,
+        type: "SALES OUTWARD",
+        partyName:
+          parties.find((p) => p.id === si.sale.accountId)?.accountName || "-",
+        reference: si.sale.salesBillNo,
+        qtyIn: 0,
+        qtyOut: Number(si.qty),
+        billAmount: Number(si.amount),
+        createdBy: si.sale.createdBy || "-",
+      });
+    });
+
+    history.sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+    );
     return res.json({
       success: true,
       itemName: item.tyreName,
