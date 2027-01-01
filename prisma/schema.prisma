@@ -1650,9 +1650,7 @@ model CashReceipt {
   implementLeadId Int?
   implementLead   ImplementLead? @relation(fields: [implementLeadId], references: [id])
   lead Lead? @relation(fields: [leadId], references: [id])
-    tyreSaleId Int?
-    batterySaleId Int?
-    implementSaleId Int?
+  implementSaleId Int?
   tyreSaleId Int?
   batterySaleId Int?
   irrigationSaleId Int?
@@ -1721,9 +1719,7 @@ model BankReceipt {
 
   franchiseId Int?
   franchise   Franchise? @relation(fields: [franchiseId], references: [id])
-    tyreSaleId Int?
-    batterySaleId Int?
-    implementSaleId Int?
+  implementSaleId Int?
   tyreSaleId Int?
   batterySaleId Int?
   irrigationSaleId Int?
