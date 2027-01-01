@@ -228,9 +228,11 @@ export const updateMyFranchise = async (req: Request, res: Response) => {
 const PREFIX_FOR = [
   "BATTERY_PURCHASE",
   "BATTERY_SALES",
+
   "TYRE_PURCHASE",
     "TYRE_SALES",
   "IRRIGATION_PURCHASE",
+  "IRRIGATION_SALES",
   "IMPLEMENT_PURCHASE",
   "CASH_PAYMENT",
   "BANK_PAYMENT",

@@ -36,8 +36,9 @@ import implementTestDriveRoutes from "./implementTestDrive.js";
 import implementFollowUpRoutes from "./implementFollowUp.js";
 import batteryBarcodeRoutes from "./batteryBarcode.js";
 import franchiseTyreSalesRoutes from "./tyreSales.js";
-import franchiseBatterySalesRoutes from "./batterySales.js";
 import implementSalesRoutes from "./implementSales.js";
+import franchiseBatterySalesRoutes from "./batterySales.js"
+import irrigationSalesRoutes from "./irrigationSales.js";
 
 const router = Router();
 
@@ -80,4 +81,5 @@ router.use("/implement-test-drives", implementTestDriveRoutes);
 router.use("/implement-followups", implementFollowUpRoutes);
 router.use("/tyre-sales", franchiseTyreSalesRoutes);
 router.use("/battery-sales", franchiseBatterySalesRoutes);
+router.use("/irrigation-sales", irrigationSalesRoutes);
 export default router;

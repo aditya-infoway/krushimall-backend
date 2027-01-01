@@ -23,7 +23,8 @@ export const buildLedgerTransactions = async (
     cashReceipts,
     bankReceipts,
     tyreSales,
-        batterySales,
+    batterySales,
+    irrigationSales,
   ] = await Promise.all([
     prisma.cashPayment.findMany({
       where: {
@@ -76,17 +77,14 @@ export const buildLedgerTransactions = async (
       },
       include: { bankAccount: true, oppAccount: true },
     }),
-    prisma.tyreSale.findMany({
-      where: { accountId, franchiseId },
-    }),
-        prisma.batterySale.findMany({
-      where: { accountId, franchiseId },
-    }),
+    prisma.tyreSale.findMany({ where: { accountId, franchiseId } }),
+    prisma.batterySale.findMany({ where: { accountId, franchiseId } }),
+    prisma.irrigationSale.findMany({ where: { accountId, franchiseId } }),
   ]);
 
   const transactions: any[] = [];
 
-  // Cash Payments
+  // Cash & Bank Payments
   cashPayments.forEach((item) => {
     const isCash = item.cashAccountId === accountId;
     const isOpp = item.oppAccountId === accountId;
@@ -104,7 +102,6 @@ export const buildLedgerTransactions = async (
     });
   });
 
-  // Bank Payments
   bankPayments.forEach((item) => {
     const isBank = item.bankAccountId === accountId;
     const isOpp = item.oppAccountId === accountId;
@@ -122,61 +119,25 @@ export const buildLedgerTransactions = async (
     });
   });
 
-  // Implement Purchase (Supplier Ledger -> Credit)
-  implementPurchases.forEach((item) => {
-    transactions.push({
-      createdAt: item.createdAt,
-      date: item.purchaseDate,
-      voucherNo: "-",
-      billNo: item.billNo,
-      type: "IMPLEMENT PURCHASE",
-      particulars: item.account?.accountName,
-      debit: 0,
-      credit: Number(item.grandTotal || 0),
+  // Purchases (Supplier Ledger -> Credit)
+  const addPurchases = (list: any[], type: string) =>
+    list.forEach((item) => {
+      transactions.push({
+        createdAt: item.createdAt,
+        date: item.purchaseDate,
+        voucherNo: "-",
+        billNo: item.billNo,
+        type,
+        particulars: item.account?.accountName,
+        debit: 0,
+        credit: Number(item.grandTotal || 0),
+      });
     });
-  });
 
-  // Battery Purchase
-  batteryPurchases.forEach((item) => {
-    transactions.push({
-      createdAt: item.createdAt,
-      date: item.purchaseDate,
-      voucherNo: "-",
-      billNo: item.billNo,
-      type: "BATTERY PURCHASE",
-      particulars: item.account?.accountName,
-      debit: 0,
-      credit: Number(item.grandTotal || 0),
-    });
-  });
-
-  // Tyre Purchase
-  tyrePurchases.forEach((item) => {
-    transactions.push({
-      createdAt: item.createdAt,
-      date: item.purchaseDate,
-      voucherNo: "-",
-      billNo: item.billNo,
-      type: "TYRE PURCHASE",
-      particulars: item.account?.accountName,
-      debit: 0,
-      credit: Number(item.grandTotal || 0),
-    });
-  });
-
-  // Irrigation Purchase
-  irrigationPurchases.forEach((item) => {
-    transactions.push({
-      createdAt: item.createdAt,
-      date: item.purchaseDate,
-      voucherNo: "-",
-      billNo: item.billNo,
-      type: "IRRIGATION PURCHASE",
-      particulars: item.account?.accountName,
-      debit: 0,
-      credit: Number(item.grandTotal || 0),
-    });
-  });
+  addPurchases(implementPurchases, "IMPLEMENT PURCHASE");
+  addPurchases(batteryPurchases, "BATTERY PURCHASE");
+  addPurchases(tyrePurchases, "TYRE PURCHASE");
+  addPurchases(irrigationPurchases, "IRRIGATION PURCHASE");
 
   // Contra
   contras.forEach((item) => {
@@ -207,7 +168,7 @@ export const buildLedgerTransactions = async (
     });
   });
 
-  // Cash Receipts
+  // Cash & Bank Receipts
   cashReceipts.forEach((item) => {
     const isCash = item.cashAccountId === accountId;
     const isOpp = item.oppAccountId === accountId;
@@ -225,7 +186,6 @@ export const buildLedgerTransactions = async (
     });
   });
 
-  // Bank Receipts
   bankReceipts.forEach((item) => {
     const isBank = item.bankAccountId === accountId;
     const isOpp = item.oppAccountId === accountId;
@@ -242,32 +202,26 @@ export const buildLedgerTransactions = async (
       credit: isOpp ? Number(item.amount) : 0,
     });
   });
-  // Tyre Sales (Customer Ledger -> Debit)
-  tyreSales.forEach((item) => {
-    transactions.push({
-      createdAt: item.createdAt,
-      date: item.salesDate ?? item.createdAt,
-      voucherNo: "-",
-      billNo: item.salesBillNo,
-      type: "TYRE SALES",
-      particulars: "Tyre Sales",
-      debit: Number(item.grandTotal || 0),
-      credit: 0,
+
+  // Sales (Customer Ledger -> Debit)
+  const addSales = (list: any[], type: string, particulars: string) =>
+    list.forEach((item) => {
+      transactions.push({
+        createdAt: item.createdAt,
+        date: item.salesDate ?? item.createdAt,
+        voucherNo: "-",
+        billNo: item.salesBillNo,
+        type,
+        particulars,
+        debit: Number(item.grandTotal || 0),
+        credit: 0,
+      });
     });
-  });
-    // Battery Sales (Customer Ledger -> Debit)
-  batterySales.forEach((item) => {
-    transactions.push({
-      createdAt: item.createdAt,
-      date: item.salesDate ?? item.createdAt,
-      voucherNo: "-",
-      billNo: item.salesBillNo,
-      type: "BATTERY SALES",
-      particulars: "Battery Sales",
-      debit: Number(item.grandTotal || 0),
-      credit: 0,
-    });
-  });
+
+  addSales(tyreSales, "TYRE SALES", "Tyre Sales");
+  addSales(batterySales, "BATTERY SALES", "Battery Sales");
+  addSales(irrigationSales, "IRRIGATION SALES", "Irrigation Sales");
+
   // Sort — date, then created time
   transactions.sort((a, b) => {
     const dateA = new Date(a.date).getTime();

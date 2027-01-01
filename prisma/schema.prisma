@@ -1653,6 +1653,9 @@ model CashReceipt {
     tyreSaleId Int?
     batterySaleId Int?
     implementSaleId Int?
+  tyreSaleId Int?
+  batterySaleId Int?
+  irrigationSaleId Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   createdType String?
@@ -1721,6 +1724,9 @@ model BankReceipt {
     tyreSaleId Int?
     batterySaleId Int?
     implementSaleId Int?
+  tyreSaleId Int?
+  batterySaleId Int?
+  irrigationSaleId Int?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -4708,4 +4714,82 @@ model BatterySaleItem {
   status           String      @default("Pending")
 
   @@index([franchiseId, batteryItemId])
+}
+
+model IrrigationSale {
+  id              Int                  @id @default(autoincrement())
+  franchiseId     Int
+  companyId       Int
+  financialYearId Int
+  accountId       Int
+  salesDate       DateTime?
+  salesBillNo     String
+  dueDate         DateTime?
+  terms           String               @default("Credit")
+  narration       String?
+  barcode         String?
+  cashAccountId   Int?
+  bankAccountId   Int?
+  cashAmount      Decimal              @default(0) @db.Decimal(12, 2)
+  bankAmount      Decimal              @default(0) @db.Decimal(12, 2)
+  pendingAmount   Decimal              @default(0) @db.Decimal(12, 2)
+  paymentMode     String?
+  chequeNo        String?
+  chequeDate      DateTime?
+  clearDate       DateTime?
+  bankNarration   String?
+  otherCharge     Decimal              @default(0) @db.Decimal(12, 2)
+  discount        Decimal              @default(0) @db.Decimal(12, 2)
+  totalQty        Int                  @default(0)
+  totalAmount     Decimal              @default(0) @db.Decimal(12, 2)
+  totalGst        Decimal              @default(0) @db.Decimal(12, 2)
+  cgst            Decimal              @default(0) @db.Decimal(12, 2)
+  sgst            Decimal              @default(0) @db.Decimal(12, 2)
+  igst            Decimal              @default(0) @db.Decimal(12, 2)
+  grandTotal      Decimal              @default(0) @db.Decimal(12, 2)
+  createdBy       String?
+  createdType     String?              @default("FRANCHISE")
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  items           IrrigationSaleItem[]
+
+  @@unique([franchiseId, companyId, financialYearId, salesBillNo])
+}
+
+model IrrigationSaleItem {
+  id               Int            @id @default(autoincrement())
+  saleId           Int
+  sale             IrrigationSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  franchiseId      Int
+  irrigationItemId Int
+  itemName         String
+  itemCode         String
+  shortName        String?
+  hsnCode          String?
+  taxSlab          String?
+  model            String?
+  category         String?
+  productType      String?
+  material         String?
+  sizeDiameter     String?
+  lengthCoilM      Float?
+  pressureRating   String?
+  flowRateLph      Float?
+  emitterSpacingCm Float?
+  wallThicknessMm  Float?
+  connectionType   String?
+  pumpHp           String?
+  phase            String?
+  headM            Float?
+  warrantyMonths   Int?
+  isiBisMark       String?
+  suitableCrop     String?
+  serialNo         String
+  qty              Int
+  ratePer          Decimal        @db.Decimal(12, 2)
+  gstPercent       Decimal        @db.Decimal(5, 2)
+  amount           Decimal        @db.Decimal(12, 2)
+  status           String         @default("Pending")
+
+  @@index([franchiseId, irrigationItemId])
 }
