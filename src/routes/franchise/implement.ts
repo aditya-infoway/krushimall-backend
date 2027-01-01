@@ -6,11 +6,13 @@ import {
   getImplementById,
   updateImplement,
   deleteImplement,
+  getActiveImplements,
 } from "../../controllers/venodr-admin/implement.js";
 
 const router = Router();
 router.use(verifyFranchise);
 
+router.get("/active", getActiveImplements);
 router.get("/", getImplements);
 router.get("/:id", getImplementById);
 router.post("/", createImplement);

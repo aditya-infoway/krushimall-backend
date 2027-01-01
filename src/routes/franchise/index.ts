@@ -36,8 +36,8 @@ import implementTestDriveRoutes from "./implementTestDrive.js";
 import implementFollowUpRoutes from "./implementFollowUp.js";
 import batteryBarcodeRoutes from "./batteryBarcode.js";
 import franchiseTyreSalesRoutes from "./tyreSales.js";
-import franchiseBatterySalesRoutes from "./batterySales.js"
-
+import franchiseBatterySalesRoutes from "./batterySales.js";
+import implementSalesRoutes from "./implementSales.js";
 
 const router = Router();
 
@@ -61,6 +61,7 @@ router.use("/implement-colour", implementColourRoutes);
 router.use("/implement", implementRoutes);
 router.use("/implement-website-variant", implementWebsiteVariantRoutes);
 router.use("/implement-purchases", implementPurchaseRoutes);
+router.use("/implement-sales", implementSalesRoutes);
 router.use("/cash-payments", cashPaymentRoutes);
 router.use("/cash-receipts", cashReceiptRoutes);
 router.use("/bank-payments", bankPaymentRoutes);
@@ -77,6 +78,6 @@ router.use("/enquiry-statuses", enquiryStatusRoutes);
 router.use("/finances", financeRoutes);
 router.use("/implement-test-drives", implementTestDriveRoutes);
 router.use("/implement-followups", implementFollowUpRoutes);
-router.use("/tyre-sales", franchiseTyreSalesRoutes)
+router.use("/tyre-sales", franchiseTyreSalesRoutes);
 router.use("/battery-sales", franchiseBatterySalesRoutes);
 export default router;

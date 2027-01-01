@@ -238,6 +238,7 @@ const PREFIX_FOR = [
   "BANK_RECEIPT",
   "CONTRA",
   "IMPLEMENT_QUOTATION",
+  "IMPLEMENT_SALES",
 ];
 const myId = (req: Request) => Number((req as any).franchise?.id) || 0;
 

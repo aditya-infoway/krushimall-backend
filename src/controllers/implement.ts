@@ -22,7 +22,16 @@ export const createImplement = async (req: Request, res: Response) => {
       status,
     } = req.body;
 
-    if (!itemCode || !itemName || !operationType || !categoryId || !brandId || !modelId || !variantId || !colourId) {
+    if (
+      !itemCode ||
+      !itemName ||
+      !operationType ||
+      !categoryId ||
+      !brandId ||
+      !modelId ||
+      !variantId ||
+      !colourId
+    ) {
       return res.status(400).json({
         success: false,
         message: "All required fields must be provided",
@@ -43,7 +52,7 @@ export const createImplement = async (req: Request, res: Response) => {
         message: `${field} already exists`,
       });
     }
-
+ 
     const implement = await prisma.implement.create({
       data: {
         operationType,
@@ -63,13 +72,21 @@ export const createImplement = async (req: Request, res: Response) => {
         status: status || "ACTIVE",
         vendorId: null,
       },
-      include: { category: true, brand: true, model: true, variant: true, colour: true },
+      include: {
+        category: true,
+        brand: true,
+        model: true,
+        variant: true,
+        colour: true,
+      },
     });
 
     return res.status(201).json({ success: true, data: implement });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ success: false, message: "Failed to create implement" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to create implement" });
   }
 };
 
@@ -90,7 +107,9 @@ export const getImplements = async (req: Request, res: Response) => {
     return res.status(200).json({ success: true, data: implementsList });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ success: false, message: "Failed to fetch implements" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch implements" });
   }
 };
 
@@ -100,17 +119,27 @@ export const getImplementById = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     const implement = await prisma.implement.findFirst({
       where: { id, vendorId: null },
-      include: { category: true, brand: true, model: true, variant: true, colour: true },
+      include: {
+        category: true,
+        brand: true,
+        model: true,
+        variant: true,
+        colour: true,
+      },
     });
 
     if (!implement) {
-      return res.status(404).json({ success: false, message: "Implement not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Implement not found" });
     }
 
     return res.status(200).json({ success: true, data: implement });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ success: false, message: "Failed to fetch implement" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch implement" });
   }
 };
 
@@ -123,7 +152,9 @@ export const updateImplement = async (req: Request, res: Response) => {
       where: { id, vendorId: null },
     });
     if (!existingOwn) {
-      return res.status(404).json({ success: false, message: "Implement not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Implement not found" });
     }
 
     const {
@@ -179,15 +210,24 @@ export const updateImplement = async (req: Request, res: Response) => {
         mrp: mrp ? Number(mrp) : 0,
         status,
       },
-      include: { category: true, brand: true, model: true, variant: true, colour: true },
+      include: {
+        category: true,
+        brand: true,
+        model: true,
+        variant: true,
+        colour: true,
+      },
     });
 
     return res.status(200).json({ success: true, data: implement });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ success: false, message: "Failed to update implement" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to update implement" });
   }
 };
+
 
 // 5. DELETE
 export const deleteImplement = async (req: Request, res: Response) => {
@@ -198,13 +238,19 @@ export const deleteImplement = async (req: Request, res: Response) => {
       where: { id, vendorId: null },
     });
     if (!existing) {
-      return res.status(404).json({ success: false, message: "Implement not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Implement not found" });
     }
 
     await prisma.implement.delete({ where: { id } });
-    return res.status(200).json({ success: true, message: "Implement deleted successfully" });
+    return res
+      .status(200)
+      .json({ success: true, message: "Implement deleted successfully" });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ success: false, message: "Failed to delete implement" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to delete implement" });
   }
 };

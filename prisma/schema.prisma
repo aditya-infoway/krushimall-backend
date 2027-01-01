@@ -1652,6 +1652,7 @@ model CashReceipt {
   lead Lead? @relation(fields: [leadId], references: [id])
     tyreSaleId Int?
     batterySaleId Int?
+    implementSaleId Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   createdType String?
@@ -1719,6 +1720,7 @@ model BankReceipt {
   franchise   Franchise? @relation(fields: [franchiseId], references: [id])
     tyreSaleId Int?
     batterySaleId Int?
+    implementSaleId Int?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -3636,6 +3638,77 @@ model ImplementPurchaseItem {
   @@index([engineNo])
   @@index([serialNo])
   @@index([implementId])
+}
+
+
+model ImplementSale {
+  id              Int      @id @default(autoincrement())
+  franchiseId     Int
+  companyId       Int
+  financialYearId Int
+  accountId       Int
+  salesDate       DateTime?
+  salesBillNo     String
+  dueDate         DateTime?
+  terms           String   @default("Credit")
+  narration       String?
+  barcode         String?
+  cashAccountId   Int?
+  bankAccountId   Int?
+  cashAmount      Decimal  @default(0) @db.Decimal(12, 2)
+  bankAmount      Decimal  @default(0) @db.Decimal(12, 2)
+  pendingAmount   Decimal  @default(0) @db.Decimal(12, 2)
+  paymentMode     String?
+  chequeNo        String?
+  chequeDate      DateTime?
+  clearDate       DateTime?
+  bankNarration   String?
+  otherCharge     Decimal  @default(0) @db.Decimal(12, 2)
+  discount        Decimal  @default(0) @db.Decimal(12, 2)
+  totalQty        Int      @default(0)
+  totalAmount     Decimal  @default(0) @db.Decimal(12, 2)
+  totalGst        Decimal  @default(0) @db.Decimal(12, 2)
+  cgst            Decimal  @default(0) @db.Decimal(12, 2)
+  sgst            Decimal  @default(0) @db.Decimal(12, 2)
+  igst            Decimal  @default(0) @db.Decimal(12, 2)
+  grandTotal      Decimal  @default(0) @db.Decimal(12, 2)
+  createdBy       String?
+  createdType     String?  @default("FRANCHISE")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  items ImplementSaleItem[]
+
+  @@unique([franchiseId, companyId, financialYearId, salesBillNo])
+}
+
+model ImplementSaleItem {
+  id            Int          @id @default(autoincrement())
+  saleId        Int
+  sale          ImplementSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  franchiseId   Int
+  implementId   Int
+  operationType String?
+  itemName      String
+  itemCode      String
+  hsnCode       String?
+  unit          String?
+  taxSlab       String?
+  categoryName  String?
+  brandName     String?
+  modelName     String?
+  variantName   String?
+  colourName    String?
+  chassisNo     String?
+  engineNo      String?
+  serialNo      String?
+  qty           Int
+  ratePer       Decimal      @db.Decimal(12, 2)
+  gstPercent    Decimal      @db.Decimal(5, 2)
+  amount        Decimal      @db.Decimal(12, 2)
+  status        String       @default("Pending")
+
+  @@index([franchiseId, implementId])
 }
 
 
