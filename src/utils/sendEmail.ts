@@ -38,7 +38,7 @@ export const sendOTPEmail = async (
       `,
     });
 
-    console.log("✅ OTP email sent successfully");
+    // console.log("✅ OTP email sent successfully");
   } catch (error) {
     console.error("❌ Email sending failed:", error);
     throw error;

@@ -53,6 +53,7 @@ export const register = async (req: Request, res: Response) => {
       vendorType, // "Vehicle" | "Spare Parts" | "Service"
       vehicleType, // "New" | "Used"
       brandId,
+      centerName,
       name,
       email,
       phone,
@@ -101,6 +102,12 @@ export const register = async (req: Request, res: Response) => {
         return res.status(400).json({
           success: false,
           message: "Brand is required for Vehicle vendor",
+        });
+      }
+      if (vendorType === "Service" && !centerName?.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Service center name is required",
         });
       }
     }
@@ -178,6 +185,7 @@ export const register = async (req: Request, res: Response) => {
             userId: newUser.id,
             vendorType,
             vehicleType: vendorType === "Vehicle" ? vehicleType : null,
+            centerName: vendorType === "Service" ? centerName.trim() : null,
             name,
             number: phone,
             email,
@@ -752,6 +760,48 @@ export const updateProfile = async (req: WebAuthedRequest, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "Failed to update profile",
+    });
+  }
+};
+
+export const getServiceCenters = async (_req: Request, res: Response) => {
+  try {
+    const vendors = await prisma.webVendor.findMany({
+      where: {
+        vendorType: { equals: "Service", mode: "insensitive" },
+        status: "ACTIVE",
+        isVerified: true,
+      },
+      // public route: never select password or OTP
+      select: {
+        id: true,
+        centerName: true,
+        name: true,
+        number: true,
+        email: true,
+        address: true,
+        city: true,
+        district: true,
+        state: true,
+        country: true,
+        pincode: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    
+
+    const data = vendors.map(({ name, number, centerName, ...v }) => ({
+      ...v,
+      centerName: centerName || name, // older vendors have no center name
+      phone: number,
+    }));
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error("Get service centers error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch service centers",
     });
   }
 };

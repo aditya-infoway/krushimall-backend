@@ -2152,7 +2152,8 @@ model WebUser {
   webOrders WebOrder[]
   couponUsages CouponUsage[]
   webReviews WebReview[] 
-    contactMessages ContactMessage[] 
+  contactMessages ContactMessage[] 
+  serviceEnquiries ServiceEnquiry[]
 }
 
 model WebVendor {
@@ -2163,6 +2164,7 @@ model WebVendor {
   vendorType  String
   vehicleType String?
   name        String
+  centerName  String?
   number      String
   email       String
 
@@ -2201,6 +2203,7 @@ model WebVendor {
 
   vendorWebsiteVariants VendorWebsiteVariant[]
 
+  serviceEnquiries ServiceEnquiry[]
 }
 
 model WebsiteEnquiry {
@@ -3281,6 +3284,39 @@ model EquipmentEnquiryFollowup {
   @@index([enquiryId])
 }
 
+
+model ServiceEnquiry {
+  id            Int       @id @default(autoincrement())
+  vendorId      Int
+  vendor        WebVendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  userId        Int
+  user          WebUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName      String
+  mobileNumber  String
+  email         String?
+  vehicle       String?
+  message       String
+  preferredDate DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  followUps     ServiceEnquiryFollowup[]
+
+  @@index([vendorId])
+}
+
+model ServiceEnquiryFollowup {
+  id                Int       @id @default(autoincrement())
+  enquiryId         Int
+  enquiry           ServiceEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  nextScheduledDate DateTime?
+  callTime          String?
+  callResponse      String
+  discussion        String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([enquiryId])
+}
 
 
 model ImplementCategory {
