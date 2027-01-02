@@ -7,7 +7,64 @@ import { sendOTPEmail } from "../utils/sendEmail.js";
 const generateOTP = () => {
     return Math.floor(100000 + Math.random() * 900000).toString();
 };
-// ==================== BECOME VENDOR ====================
+const isSpareParts = (vendorType) => {
+    return ((vendorType || "").toLowerCase().replace(/[-_\s]+/g, "") === "spareparts");
+};
+const runVendorLoginChecks = async (req, res, opts) => {
+    const { email, password } = req.body;
+    if (!email || !password) {
+        res.status(400).json({
+            success: false,
+            message: "Email and password are required",
+        });
+        return null;
+    }
+    const vendor = await prisma.webVendor.findFirst({
+        where: { email },
+        include: { user: true },
+    });
+    if (!vendor) {
+        res.status(404).json({
+            success: false,
+            message: "Vendor not found",
+        });
+        return null;
+    }
+    if (opts.restrictToSpareParts && !isSpareParts(vendor.vendorType)) {
+        res.status(403).json({
+            success: false,
+            code: "VENDOR_TYPE_NOT_ALLOWED",
+            message: "Only Spare Parts vendors can log in to the vendor panel.",
+        });
+        return null;
+    }
+    if (!vendor.isVerified) {
+        res.status(403).json({
+            success: false,
+            message: "Please verify your vendor account first. Check your OTP.",
+            requiresVerification: true,
+            email: vendor.email,
+        });
+        return null;
+    }
+    if (vendor.status !== "ACTIVE") {
+        res.status(403).json({
+            success: false,
+            message: "Your vendor account is pending admin approval.",
+            status: vendor.status,
+        });
+        return null;
+    }
+    const validPassword = await bcrypt.compare(password, vendor.vendorPassword);
+    if (!validPassword) {
+        res.status(401).json({
+            success: false,
+            message: "Invalid password",
+        });
+        return null;
+    }
+    return vendor;
+};
 export const becomeVendor = async (req, res) => {
     try {
         const userId = req.user?.id;
@@ -80,6 +137,7 @@ export const becomeVendor = async (req, res) => {
                     pincode,
                     vendorPassword: hashedVendorPassword,
                     isVerified: false,
+                    status: "PENDING",
                     otp,
                     otpExpiry,
                 },
@@ -277,6 +335,12 @@ export const getVendorData = async (req, res) => {
                 message: "Vendor not found",
             });
         }
+        const brand = vendor.brandId
+            ? await prisma.brand.findUnique({
+                where: { id: vendor.brandId },
+                select: { id: true, brandName: true },
+            })
+            : null;
         return res.json({
             success: true,
             vendor: {
@@ -284,6 +348,9 @@ export const getVendorData = async (req, res) => {
                 avatar: vendor.avatar,
                 vendorType: vendor.vendorType,
                 vehicleType: vendor.vehicleType,
+                brandId: vendor.brandId,
+                brandName: brand?.brandName ?? null,
+                vendorAdminId: vendor.vendorAdminId,
                 name: vendor.name,
                 number: vendor.number,
                 email: vendor.email,
@@ -293,6 +360,7 @@ export const getVendorData = async (req, res) => {
                 city: vendor.city,
                 address: vendor.address,
                 pincode: vendor.pincode,
+                status: vendor.status,
                 isVerified: vendor.isVerified,
                 verifiedAt: vendor.verifiedAt,
                 createdAt: vendor.createdAt,
@@ -369,6 +437,70 @@ export const updateVendor = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: "Failed to update vendor data",
+        });
+    }
+};
+// ==================== UPDATE VENDOR STATUS (ADMIN) ====================
+export const updateVendorStatus = async (req, res) => {
+    try {
+        const vendorId = Number(req.params.vendorId);
+        const { status } = req.body;
+        // Only these 2 statuses are allowed
+        const allowedStatuses = ["PENDING", "ACTIVE"];
+        // Validate vendor ID
+        if (!vendorId || Number.isNaN(vendorId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid vendor ID",
+            });
+        }
+        // Validate status
+        if (!allowedStatuses.includes(status)) {
+            return res.status(400).json({
+                success: false,
+                message: "Status must be PENDING or ACTIVE",
+            });
+        }
+        // Find vendor
+        const vendor = await prisma.webVendor.findUnique({
+            where: {
+                id: vendorId,
+            },
+        });
+        if (!vendor) {
+            return res.status(404).json({
+                success: false,
+                message: "Vendor not found",
+            });
+        }
+        // Update vendor status
+        const updatedVendor = await prisma.webVendor.update({
+            where: {
+                id: vendorId,
+            },
+            data: {
+                status,
+            },
+        });
+        return res.status(200).json({
+            success: true,
+            message: status === "ACTIVE"
+                ? "Vendor activated successfully"
+                : "Vendor moved to pending successfully",
+            vendor: {
+                id: updatedVendor.id,
+                userId: updatedVendor.userId,
+                name: updatedVendor.name,
+                email: updatedVendor.email,
+                status: updatedVendor.status,
+            },
+        });
+    }
+    catch (error) {
+        console.error("Update vendor status error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update vendor status",
         });
     }
 };
@@ -502,42 +634,20 @@ export const getAllVendors = async (req, res) => {
         });
     }
 };
-// ==================== VENDOR LOGIN ====================
+// ==================== VENDOR LOGIN (MAIN WEBSITE) ====================
+// Used by the main KrushiMall website's "Login As: Vendor" form (localhost:5173).
+// ANY vendor type (tractor, vehicle, equipment, spare parts, etc.) can log in here.
+// No vendorType restriction.
 export const vendorLogin = async (req, res) => {
     try {
-        const { email, password } = req.body;
-        if (!email || !password) {
-            return res.status(400).json({
-                success: false,
-                message: "Email and password are required",
-            });
-        }
-        const vendor = await prisma.webVendor.findFirst({
-            where: { email },
-            include: { user: true },
+        const vendor = await runVendorLoginChecks(req, res, {
+            restrictToSpareParts: false,
         });
-        if (!vendor) {
-            return res.status(404).json({
-                success: false,
-                message: "Vendor not found",
-            });
-        }
-        // Block login until vendor has verified their OTP
-        if (!vendor.isVerified) {
-            return res.status(403).json({
-                success: false,
-                message: "Please verify your vendor account first. Check your OTP.",
-                requiresVerification: true,
-                email: vendor.email,
-            });
-        }
-        const validPassword = await bcrypt.compare(password, vendor.vendorPassword);
-        if (!validPassword) {
-            return res.status(401).json({
-                success: false,
-                message: "Invalid password",
-            });
-        }
+        if (!vendor)
+            return; // response already sent by runVendorLoginChecks
+        // ==========================================
+        // GENERATE TOKEN
+        // ==========================================
         const token = jwt.sign({
             vendorId: vendor.id,
             userId: vendor.userId,
@@ -556,6 +666,7 @@ export const vendorLogin = async (req, res) => {
                 vendorType: vendor.vendorType,
                 vehicleType: vendor.vehicleType,
                 isVerified: vendor.isVerified,
+                status: vendor.status,
                 name: vendor.name,
                 email: vendor.email,
                 number: vendor.number,
@@ -563,7 +674,55 @@ export const vendorLogin = async (req, res) => {
         });
     }
     catch (error) {
-        console.error(error);
+        console.error("Vendor login error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Vendor login failed",
+        });
+    }
+};
+// ==================== VENDOR LOGIN (DEDICATED VENDOR PANEL) ====================
+// Used by the separate Vendor Panel app (localhost:5174/krushimall-admin/login).
+// ONLY Spare Parts vendors are allowed to log in here — everyone else gets
+// VENDOR_TYPE_NOT_ALLOWED. Point the Vendor Panel frontend's login call at this
+// endpoint (e.g. POST /vendor/panel-login) instead of /vendor/login.
+export const vendorPanelLogin = async (req, res) => {
+    try {
+        const vendor = await runVendorLoginChecks(req, res, {
+            restrictToSpareParts: true,
+        });
+        if (!vendor)
+            return; // response already sent by runVendorLoginChecks
+        // ==========================================
+        // GENERATE TOKEN
+        // ==========================================
+        const token = jwt.sign({
+            vendorId: vendor.id,
+            userId: vendor.userId,
+            email: vendor.email,
+            role: "vendor",
+        }, process.env.JWT_SECRET, {
+            expiresIn: "1d",
+        });
+        return res.json({
+            success: true,
+            message: "Vendor login successful",
+            token,
+            vendor: {
+                id: vendor.id,
+                userId: vendor.userId,
+                vendorType: vendor.vendorType,
+                vehicleType: vendor.vehicleType,
+                isVerified: vendor.isVerified,
+                status: vendor.status,
+                name: vendor.name,
+                email: vendor.email,
+                number: vendor.number,
+            },
+        });
+    }
+    catch (error) {
+        console.error("Vendor panel login error:", error);
         return res.status(500).json({
             success: false,
             message: "Vendor login failed",

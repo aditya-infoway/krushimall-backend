@@ -3,11 +3,22 @@ import { generateBankReceiptVoucher } from "../utils/generateBankReceiptVoucher.
 import ExcelJS from "exceljs";
 import puppeteer from "puppeteer";
 import { getFileUrl } from "../utils/getFileUrl.js";
+import { getPendingReceiptAmount } from "../utils/getPendingReceiptAmount.js";
+const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
+import fs from "fs";
+import path from "path";
+const getProofPath = (file) => file ? `/uploads/${file.filename}` : null;
+const removeProofFile = (filePath) => {
+    if (!filePath)
+        return;
+    const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+    fs.unlink(fullPath, () => { });
+};
 export const getBankReceipt = async (req, res) => {
     try {
         const user = req.user;
         const role = user?.role?.toUpperCase();
-        const whereClause = {};
+        const whereClause = { franchiseId: null };
         if (role === "BRANCH") {
             whereClause.branchId = Number(user.branchId);
         }
@@ -59,7 +70,7 @@ export const getBankReceiptById = async (req, res) => {
         const id = Number(req.params.id);
         const user = req.user;
         const role = user?.role?.toUpperCase();
-        const whereClause = { id };
+        const whereClause = { id, franchiseId: null };
         if (role === "BRANCH") {
             whereClause.branchId = Number(user.branchId);
         }
@@ -93,17 +104,46 @@ export const getBankReceiptById = async (req, res) => {
     }
 };
 export const createBankReceipt = async (req, res) => {
+    const paymentProof = getProofPath(req.file);
     try {
-        const { companyId, financialYearId, date, bankAccountId, oppAccountId, leadId, amount, narration, paymentType, chequeNo, chequeDate, chequeClearDate, } = req.body;
+        const { companyId, financialYearId, date, bankAccountId, oppAccountId, leadId, implementLeadId, amount, narration, paymentType, chequeNo, chequeDate, chequeClearDate, } = req.body;
+        // Tractor lead aur implement lead dono ek saath nahi ho sakte
+        if (leadId && implementLeadId) {
+            removeProofFile(paymentProof);
+            res.status(400).json({
+                message: "Select either a lead or an implement lead, not both",
+            });
+            return;
+        }
         const user = req.user;
         const role = user?.role?.toUpperCase();
         const name = user?.employeeName || user?.name || "Admin";
+        const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
         if (role === "BRANCH" && !user?.branchId) {
+            removeProofFile(paymentProof);
             res.status(400).json({
                 success: false,
                 message: "Branch ID missing from token — cannot create bank receipt",
             });
             return;
+        }
+        // Pending Amount Validation
+        if (leadId || implementLeadId) {
+            const pendingAmount = await getPendingReceiptAmount(prisma, {
+                leadId: leadId ? Number(leadId) : null,
+                implementLeadId: implementLeadId ? Number(implementLeadId) : null,
+            });
+            if (pendingAmount === null || Number(amount) > pendingAmount) {
+                removeProofFile(paymentProof);
+                res.status(400).json({
+                    success: false,
+                    message: pendingAmount === null
+                        ? "Unable to calculate pending amount"
+                        : `Receipt amount cannot exceed pending amount of ₹${pendingAmount.toFixed(2)}`,
+                    pendingAmount,
+                });
+                return;
+            }
         }
         const voucherNo = await generateBankReceiptVoucher(Number(companyId), Number(financialYearId));
         const receipt = await prisma.$transaction(async (tx) => {
@@ -117,13 +157,15 @@ export const createBankReceipt = async (req, res) => {
                     bankAccountId: Number(bankAccountId),
                     oppAccountId: Number(oppAccountId),
                     leadId: leadId ? Number(leadId) : null,
+                    implementLeadId: implementLeadId ? Number(implementLeadId) : null,
                     amount: Number(amount),
                     paymentType,
                     chequeNo,
                     chequeDate: chequeDate ? new Date(chequeDate) : null,
                     chequeClearDate: chequeClearDate ? new Date(chequeClearDate) : null,
                     narration,
-                    createdById: Number(user.id),
+                    paymentProof,
+                    createdById: isEmployee ? Number(user.id) : null,
                     createdBy: name,
                     createdType: role,
                     branchId: user?.branchId ? Number(user.branchId) : null,
@@ -143,6 +185,7 @@ export const createBankReceipt = async (req, res) => {
     }
     catch (error) {
         console.log(error);
+        removeProofFile(paymentProof);
         res.status(500).json({
             message: "Unable to create Bank Receipt",
         });
@@ -220,6 +263,7 @@ export const deleteBankReceipt = async (req, res) => {
 export const exportBankReceiptExcel = async (req, res) => {
     try {
         const receipts = await prisma.bankReceipt.findMany({
+            where: { franchiseId: null },
             orderBy: {
                 id: "desc",
             },
@@ -302,7 +346,7 @@ export const printBankReceipt = async (req, res) => {
         const id = Number(req.params.id);
         const user = req.user;
         const role = user?.role?.toUpperCase();
-        const whereClause = { id };
+        const whereClause = { id, franchiseId: null };
         if (role === "BRANCH") {
             whereClause.branchId = Number(user.branchId);
         }
@@ -326,7 +370,17 @@ export const printBankReceipt = async (req, res) => {
             return;
         }
         const company = await prisma.company.findFirst();
-        const receiver = receipt.lead?.customer || receipt.oppAccount;
+        // Implement lead se bani receipt ho to uska customer
+        let implementLeadCustomer = null;
+        if (receipt.implementLeadId) {
+            const implementLead = await prisma.implementLead.findUnique({
+                where: { id: Number(receipt.implementLeadId) },
+                include: { customer: true },
+            });
+            implementLeadCustomer = implementLead?.customer ?? null;
+        }
+        // Lead / implement lead ka customer pehle, warna opp account
+        const receiver = receipt.lead?.customer || implementLeadCustomer || receipt.oppAccount;
         const formatCurrency = (amount) => {
             return (amount?.toLocaleString("en-IN", {
                 minimumFractionDigits: 2,

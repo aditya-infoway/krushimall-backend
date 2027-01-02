@@ -8,6 +8,7 @@ router.get("/pending", verifyEmployeeToken, LeadController.getLeadsForCashReceip
 router.get("/:id", verifyEmployeeToken, LeadController.getLeadById);
 router.put("/quotation/:id", verifyEmployeeToken, LeadController.updateQuotation);
 router.get("/quotation/history", verifyEmployeeToken, LeadController.getQuotationHistoryList);
+router.get("/:id/payments", verifyEmployeeToken, LeadController.getLeadPayments);
 router.get("/quotation/history/:id", verifyEmployeeToken, LeadController.getQuotationHistoryByLeadId);
 router.get("/quotation/pdf/:id", verifyEmployeeToken, LeadController.generateOrderBillPdf);
 router.get("/booking-balance", verifyEmployeeToken, LeadController.getBookingBalance);

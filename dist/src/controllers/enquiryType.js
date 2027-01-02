@@ -1,139 +1,92 @@
 import prisma from "../lib/prisma.js";
+// Franchise route par id set hoti hai, admin route par null
+const getScope = (req) => req.franchiseScopeId ?? null;
+const fail = (res, error, message) => {
+    console.log(error);
+    return res.status(500).json({ success: false, message });
+};
+const notFound = (res) => res.status(404).json({ success: false, message: "Record not found" });
+const findOwn = (req) => prisma.enquiryType.findFirst({
+    where: { id: Number(req.params.id), franchiseId: getScope(req) },
+});
 export const createEnquiryType = async (req, res) => {
     try {
-        const enquiryType = await prisma.enquiryType.create({
+        const data = await prisma.enquiryType.create({
             data: {
                 enquiryType: req.body.enquiryType,
                 status: req.body.status || "ACTIVE",
+                franchiseId: getScope(req),
             },
         });
-        res.status(201).json({
-            success: true,
-            data: enquiryType,
-            message: "Created successfully",
-        });
+        return res.status(201).json({ success: true, data, message: "Created successfully" });
     }
     catch (error) {
-        console.log(error);
-        res.status(500).json({
-            success: false,
-            message: "Failed to create",
-        });
+        return fail(res, error, "Failed to create");
     }
 };
 export const getEnquiryTypes = async (req, res) => {
     try {
         const data = await prisma.enquiryType.findMany({
-            orderBy: {
-                id: "desc",
-            },
+            where: { franchiseId: getScope(req) },
+            orderBy: { id: "desc" },
         });
-        res.status(200).json({
-            success: true,
-            data,
-        });
+        return res.status(200).json({ success: true, data });
     }
     catch (error) {
-        console.log(error);
-        res.status(500).json({
-            success: false,
-            message: "Failed to fetch",
-        });
+        return fail(res, error, "Failed to fetch");
     }
 };
 export const getEnquiryTypeById = async (req, res) => {
     try {
-        const data = await prisma.enquiryType.findUnique({
-            where: {
-                id: Number(req.params.id),
-            },
-        });
-        res.status(200).json({
-            success: true,
-            data,
-        });
+        const data = await findOwn(req);
+        if (!data)
+            return notFound(res);
+        return res.status(200).json({ success: true, data });
     }
     catch (error) {
-        console.log(error);
+        return fail(res, error, "Failed to fetch");
     }
 };
 export const updateEnquiryType = async (req, res) => {
     try {
+        const record = await findOwn(req);
+        if (!record)
+            return notFound(res);
         const data = await prisma.enquiryType.update({
-            where: {
-                id: Number(req.params.id),
-            },
-            data: {
-                enquiryType: req.body.enquiryType,
-                status: req.body.status,
-            },
+            where: { id: record.id },
+            data: { enquiryType: req.body.enquiryType, status: req.body.status },
         });
-        res.status(200).json({
-            success: true,
-            data,
-            message: "Updated successfully",
-        });
+        return res.status(200).json({ success: true, data, message: "Updated successfully" });
     }
     catch (error) {
-        console.log(error);
-        res.status(500).json({
-            success: false,
-            message: "Failed to update",
-        });
+        return fail(res, error, "Failed to update");
     }
 };
 export const deleteEnquiryType = async (req, res) => {
     try {
-        await prisma.enquiryType.delete({
-            where: {
-                id: Number(req.params.id),
-            },
-        });
-        res.status(200).json({
-            success: true,
-            message: "Deleted successfully",
-        });
+        const record = await findOwn(req);
+        if (!record)
+            return notFound(res);
+        await prisma.enquiryType.delete({ where: { id: record.id } });
+        return res.status(200).json({ success: true, message: "Deleted successfully" });
     }
     catch (error) {
-        console.log(error);
-        res.status(500).json({
-            success: false,
-            message: "Failed to delete",
-        });
+        return fail(res, error, "Failed to delete");
     }
 };
 export const toggleEnquiryTypeStatus = async (req, res) => {
     try {
-        const id = Number(req.params.id);
-        const enquiry = await prisma.enquiryType.findUnique({
-            where: { id },
+        const record = await findOwn(req);
+        if (!record)
+            return notFound(res);
+        const data = await prisma.enquiryType.update({
+            where: { id: record.id },
+            data: { status: record.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" },
         });
-        if (!enquiry) {
-            return res.status(404).json({
-                success: false,
-                message: "Record not found",
-            });
-        }
-        const updated = await prisma.enquiryType.update({
-            where: { id },
-            data: {
-                status: enquiry.status === "ACTIVE"
-                    ? "INACTIVE"
-                    : "ACTIVE",
-            },
-        });
-        res.status(200).json({
-            success: true,
-            data: updated,
-            message: "Status updated",
-        });
+        return res.status(200).json({ success: true, data, message: "Status updated" });
     }
     catch (error) {
-        console.log(error);
-        res.status(500).json({
-            success: false,
-            message: "Failed to update status",
-        });
+        return fail(res, error, "Failed to update status");
     }
 };
 //# sourceMappingURL=enquiryType.js.map

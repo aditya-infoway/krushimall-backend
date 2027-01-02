@@ -1,17 +1,11 @@
-// import { Request, Response } from "express";
-// import prisma from "../lib/prisma.js";
-// import ExcelJS from "exceljs";
-// export const getLedgerDetails = async (req: Request, res: Response) => {
-//   try {
-//     const accountId = Number(req.params.id);
 import prisma from "../lib/prisma.js";
 import ExcelJS from "exceljs";
 // ==========================================
 // SHARED HELPER: Build all ledger transactions for an account
 // Used by both getLedgerDetails and exportLedgerDetails
 // ==========================================
-const buildLedgerTransactions = async (accountId) => {
-    const [cashPayments, bankPayments, purchases, accessoriesPurchases, contras, cashReceipts, bankReceipts, leads,] = await Promise.all([
+export const buildLedgerTransactions = async (accountId) => {
+    const [cashPayments, bankPayments, purchases, accessoriesPurchases, sparePartsPurchase, implementPurchases, batteryPurchases, tyrePurchases, contras, cashReceipts, bankReceipts, leads,] = await Promise.all([
         prisma.cashPayment.findMany({
             where: {
                 OR: [{ cashAccountId: accountId }, { oppAccountId: accountId }],
@@ -46,6 +40,26 @@ const buildLedgerTransactions = async (accountId) => {
                 account: true,
             },
         }),
+        prisma.sparePartsPurchase.findMany({
+            where: { accountId },
+            include: { account: true },
+        }),
+        prisma.implementPurchase.findMany({
+            where: { accountId },
+            include: { account: true },
+        }),
+        prisma.batteryPurchase.findMany({
+            where: {
+                accountId,
+            },
+            include: {
+                account: true,
+            },
+        }),
+        prisma.tyrePurchase.findMany({
+            where: { accountId },
+            include: { account: true },
+        }),
         prisma.contra.findMany({
             where: {
                 OR: [{ cashBankAccountId: accountId }, { oppAccountId: accountId }],
@@ -63,6 +77,7 @@ const buildLedgerTransactions = async (accountId) => {
                 cashAccount: true,
                 oppAccount: true,
                 lead: true,
+                implementLead: true,
             },
         }),
         prisma.bankReceipt.findMany({
@@ -73,6 +88,7 @@ const buildLedgerTransactions = async (accountId) => {
                 bankAccount: true,
                 oppAccount: true,
                 lead: true,
+                implementLead: true,
             },
         }),
         prisma.lead.findMany({
@@ -81,6 +97,8 @@ const buildLedgerTransactions = async (accountId) => {
                 listOfBooking: {
                     gt: 0,
                 },
+                cashReceipts: { none: {} },
+                bankReceipts: { none: {} },
             },
         }),
     ]);
@@ -155,6 +173,69 @@ const buildLedgerTransactions = async (accountId) => {
         });
     });
     // ==========================
+    // Spare Parts Purchase
+    // ==========================
+    sparePartsPurchase.forEach((item) => {
+        transactions.push({
+            createdAt: item.createdAt,
+            date: item.purchaseDate,
+            voucherNo: "-",
+            billNo: item.billNo,
+            type: "SPARE PARTS PURCHASE",
+            particulars: item.account?.accountName,
+            debit: 0,
+            credit: Number(item.grandTotal || 0),
+        });
+    });
+    // ==========================
+    // Implement Purchase
+    // ==========================
+    implementPurchases.forEach((item) => {
+        transactions.push({
+            createdAt: item.createdAt,
+            date: item.purchaseDate,
+            voucherNo: "-",
+            billNo: item.billNo,
+            type: "IMPLEMENT PURCHASE",
+            particulars: item.account?.accountName,
+            // Supplier Ledger -> Credit
+            debit: 0,
+            credit: Number(item.grandTotal || 0),
+        });
+    });
+    // ==========================
+    // Battery Purchase
+    // ==========================
+    batteryPurchases.forEach((item) => {
+        transactions.push({
+            createdAt: item.createdAt,
+            date: item.purchaseDate,
+            voucherNo: "-",
+            billNo: item.billNo,
+            type: "BATTERY PURCHASE",
+            particulars: item.account?.accountName,
+            // Supplier Ledger -> Credit
+            debit: 0,
+            credit: Number(item.grandTotal || 0),
+        });
+    });
+    // ==========================
+    // Tyre Purchase
+    // ==========================
+    tyrePurchases.forEach((item) => {
+        transactions.push({
+            createdAt: item.createdAt,
+            date: item.purchaseDate,
+            voucherNo: "-",
+            billNo: item.billNo,
+            type: "TYRE PURCHASE",
+            particulars: item.account?.accountName,
+            // Supplier Ledger -> Credit (credit-only fix, same as Battery)
+            debit: 0,
+            credit: Number(item.grandTotal || 0),
+        });
+    });
+    // ==========================
     // Contra Entries
     // ==========================
     contras.forEach((item) => {
@@ -213,7 +294,7 @@ const buildLedgerTransactions = async (accountId) => {
             createdAt: item.createdAt,
             date: item.date,
             voucherNo: item.voucherNo,
-            billNo: item.lead?.quotationNo || "-",
+            billNo: item.implementLead?.quotationNo || item.lead?.quotationNo || "-",
             type: item.type, // CR / LCR
             particulars: isCash
                 ? item.oppAccount?.accountName
@@ -232,7 +313,7 @@ const buildLedgerTransactions = async (accountId) => {
             createdAt: item.createdAt,
             date: item.date,
             voucherNo: item.voucherNo,
-            billNo: item.lead?.quotationNo || "-",
+            billNo: item.implementLead?.quotationNo || item.lead?.quotationNo || "-",
             type: item.type, // BR / LBR / JBR
             particulars: isBank
                 ? item.oppAccount?.accountName
@@ -279,11 +360,19 @@ const buildLedgerTransactions = async (accountId) => {
 // SHARED HELPER: Apply date range filter, opening balance,
 // running balance, and search filter
 // ==========================================
-const applyLedgerFilters = (transactions, account, fromDate, toDate, search) => {
+export const signedOpening = (acc) => {
+    const amt = Number(acc.openingBalance || 0);
+    return String(acc.drCr || "").toLowerCase() === "cr" ? -amt : amt;
+};
+export const computeClosing = async (acc) => {
+    const txns = await buildLedgerTransactions(acc.id);
+    return txns.reduce((s, t) => s + Number(t.debit || 0) - Number(t.credit || 0), signedOpening(acc));
+};
+export const applyLedgerFilters = (transactions, account, fromDate, toDate, search) => {
     // ==========================================
     // Opening Balance Calculation
     // ==========================================
-    let openingBalance = Number(account.openingBalance || 0);
+    let openingBalance = signedOpening(account);
     const startDate = fromDate ? new Date(fromDate) : null;
     const endDate = toDate ? new Date(toDate) : null;
     if (startDate) {
@@ -324,7 +413,7 @@ const applyLedgerFilters = (transactions, account, fromDate, toDate, search) => 
     // Opening Balance Entry
     // ==========================================
     filteredTransactions.unshift({
-        date: startDate,
+        date: startDate ?? new Date(),
         voucherNo: "-",
         billNo: "-",
         type: "OPENING BALANCE",
@@ -371,9 +460,7 @@ export const getLedgerDetails = async (req, res) => {
         const accountId = Number(req.params.id);
         const { search, fromDate, toDate } = req.query;
         const account = await prisma.account.findUnique({
-            where: {
-                id: accountId,
-            },
+            where: { id: accountId, franchiseId: null },
         });
         if (!account) {
             return res.status(404).json({
@@ -409,42 +496,45 @@ export const getLedgerReport = async (req, res) => {
     try {
         const { search } = req.query;
         const accounts = await prisma.account.findMany({
-            where: search
-                ? {
-                    OR: [
-                        {
-                            accountName: {
-                                contains: String(search),
-                                mode: "insensitive",
+            where: {
+                franchiseId: null,
+                ...(search
+                    ? {
+                        OR: [
+                            {
+                                accountName: {
+                                    contains: String(search),
+                                    mode: "insensitive",
+                                },
                             },
-                        },
-                        {
-                            group: {
-                                contains: String(search),
-                                mode: "insensitive",
+                            {
+                                group: {
+                                    contains: String(search),
+                                    mode: "insensitive",
+                                },
                             },
-                        },
-                        {
-                            address1: {
-                                contains: String(search),
-                                mode: "insensitive",
+                            {
+                                address1: {
+                                    contains: String(search),
+                                    mode: "insensitive",
+                                },
                             },
-                        },
-                        {
-                            city: {
-                                contains: String(search),
-                                mode: "insensitive",
+                            {
+                                city: {
+                                    contains: String(search),
+                                    mode: "insensitive",
+                                },
                             },
-                        },
-                        {
-                            state: {
-                                contains: String(search),
-                                mode: "insensitive",
+                            {
+                                state: {
+                                    contains: String(search),
+                                    mode: "insensitive",
+                                },
                             },
-                        },
-                    ],
-                }
-                : {},
+                        ],
+                    }
+                    : {}),
+            },
             orderBy: {
                 accountName: "asc",
             },
@@ -460,9 +550,18 @@ export const getLedgerReport = async (req, res) => {
                 drCr: true,
             },
         });
+        const report = await Promise.all(accounts.map(async (acc) => {
+            const txns = await buildLedgerTransactions(acc.id);
+            const closing = txns.reduce((s, t) => s + Number(t.debit || 0) - Number(t.credit || 0), signedOpening(acc));
+            return {
+                ...acc,
+                closingBalance: Math.abs(closing),
+                drCr: closing >= 0 ? "Dr" : "Cr",
+            };
+        }));
         return res.json({
             success: true,
-            report: accounts,
+            report,
         });
     }
     catch (err) {
@@ -480,28 +579,32 @@ export const exportLedgerReport = async (req, res) => {
     try {
         const { search } = req.query;
         const accounts = await prisma.account.findMany({
-            where: search
-                ? {
-                    OR: [
-                        {
-                            accountName: {
-                                contains: String(search),
-                                mode: "insensitive",
+            where: {
+                franchiseId: null,
+                ...(search
+                    ? {
+                        OR: [
+                            {
+                                accountName: {
+                                    contains: String(search),
+                                    mode: "insensitive",
+                                },
                             },
-                        },
-                        {
-                            group: {
-                                contains: String(search),
-                                mode: "insensitive",
+                            {
+                                group: {
+                                    contains: String(search),
+                                    mode: "insensitive",
+                                },
                             },
-                        },
-                    ],
-                }
-                : {},
+                        ],
+                    }
+                    : {}),
+            },
             orderBy: {
                 accountName: "asc",
             },
             select: {
+                id: true,
                 accountName: true,
                 group: true,
                 address1: true,
@@ -528,7 +631,16 @@ export const exportLedgerReport = async (req, res) => {
         worksheet.getRow(1).font = {
             bold: true,
         };
-        accounts.forEach((item, index) => {
+        const report = await Promise.all(accounts.map(async (acc) => {
+            const txns = await buildLedgerTransactions(acc.id);
+            const closing = txns.reduce((s, t) => s + Number(t.debit || 0) - Number(t.credit || 0), signedOpening(acc));
+            return {
+                ...acc,
+                closingBalance: Math.abs(closing),
+                drCr: closing >= 0 ? "Dr" : "Cr",
+            };
+        }));
+        report.forEach((item, index) => {
             worksheet.addRow({
                 sr: index + 1,
                 accountName: item.accountName,
@@ -562,7 +674,7 @@ export const exportLedgerDetails = async (req, res) => {
         const accountId = Number(req.params.id);
         const { search, fromDate, toDate } = req.query;
         const account = await prisma.account.findUnique({
-            where: { id: accountId },
+            where: { id: accountId, franchiseId: null },
         });
         if (!account) {
             return res.status(404).json({
@@ -591,20 +703,19 @@ export const exportLedgerDetails = async (req, res) => {
         filtered.forEach((item, index) => {
             worksheet.addRow({
                 sr: index + 1,
-                date: item.date
-                    ? new Date(item.date).toLocaleDateString("en-GB")
-                    : "-",
+                date: item.date ? new Date(item.date).toLocaleDateString("en-GB") : "-",
                 billNo: item.billNo || "-",
                 voucherNo: item.voucherNo || "-",
                 type: item.type || "-",
                 particulars: item.particulars || "-",
                 debit: Number(item.debit || 0),
                 credit: Number(item.credit || 0),
-                balance: Number(item.balance || 0),
+                balance: `${Math.abs(Number(item.balance || 0)).toFixed(2)} ${Number(item.balance || 0) >= 0 ? "Dr" : "Cr"}`,
             });
         });
-        const totalDebit = filtered.reduce((sum, item) => sum + Number(item.debit || 0), 0);
-        const totalCredit = filtered.reduce((sum, item) => sum + Number(item.credit || 0), 0);
+        const txnRows = filtered.filter((i) => i.type !== "OPENING BALANCE");
+        const totalDebit = txnRows.reduce((sum, item) => sum + Number(item.debit || 0), 0);
+        const totalCredit = txnRows.reduce((sum, item) => sum + Number(item.credit || 0), 0);
         const closingBalance = filtered.length > 0
             ? Number(filtered[filtered.length - 1].balance || 0)
             : 0;
@@ -613,7 +724,7 @@ export const exportLedgerDetails = async (req, res) => {
             particulars: "TOTAL",
             debit: totalDebit,
             credit: totalCredit,
-            balance: closingBalance,
+            balance: `${Math.abs(closingBalance).toFixed(2)} ${closingBalance >= 0 ? "Dr" : "Cr"}`,
         });
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         res.setHeader("Content-Disposition", 'attachment; filename="LedgerDetails.xlsx"');

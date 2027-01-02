@@ -15,6 +15,7 @@ export const createUsedWebsiteVariant = async (req, res) => {
         const variant = await prisma.usedWebsiteVariant.create({
             data: {
                 ...req.body,
+                status: "DRAFT",
                 vendorId: vendor.id,
                 createdById: vendorAuth.userId,
                 createdBy: vendor.name,
@@ -173,10 +174,7 @@ export const getPublicUsedWebsiteVariantById = async (req, res) => {
             const extraProducts = await prisma.usedWebsiteVariant.findMany({
                 where: {
                     id: {
-                        notIn: [
-                            current.id,
-                            ...similarProducts.map((item) => item.id),
-                        ],
+                        notIn: [current.id, ...similarProducts.map((item) => item.id)],
                     },
                     status: "ACTIVE",
                     categoryId: current.categoryId,
@@ -309,7 +307,9 @@ export const saveStep = async (req, res) => {
             });
         }
         // Text fields (agar koi bheje gaye ho)
-        const bodyData = { ...req.body };
+        const bodyData = {
+            ...req.body,
+        };
         // Files ko map karo — multer.fields() se req.files ek object hota hai
         // { fieldName: [ { path, filename, ... } ] }
         const files = req.files;
@@ -377,7 +377,7 @@ export const submitUsedWebsiteVariant = async (req, res) => {
             data: {
                 agreed: true,
                 isCompleted: true,
-                status: "PENDING", // or "SUBMITTED" if that's your status
+                status: "ACTIVE", // or "SUBMITTED" if that's your status
                 currentStep: req.body.currentStep ?? variant.currentStep,
             },
         });

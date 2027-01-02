@@ -1,5 +1,44 @@
 import prisma from "../../lib/prisma.js";
 const getFranchiseId = (req) => req.franchise.id;
+const BARCODE_PREFIX = "TYITM"; // prefix yahan se badlo
+const BARCODE_DIGITS = 7;
+const getNextBarcode = async (franchiseId) => {
+    const rows = await prisma.tyreItem.findMany({
+        where: { franchiseId, barCode: { startsWith: BARCODE_PREFIX } },
+        select: { barCode: true },
+    });
+    const max = rows.reduce((m, r) => {
+        const n = Number(r.barCode.slice(BARCODE_PREFIX.length));
+        return Number.isInteger(n) && n > m ? n : m;
+    }, 0);
+    return BARCODE_PREFIX + String(max + 1).padStart(BARCODE_DIGITS, "0");
+};
+const checkManualBarcode = async (franchiseId, code, excludeId) => {
+    if (code.startsWith(BARCODE_PREFIX))
+        return `${BARCODE_PREFIX} is reserved for auto barcodes`;
+    if (!/^[\x20-\x7E]{1,32}$/.test(code))
+        return "Barcode must be 1-32 English letters, numbers or symbols";
+    const clash = await prisma.tyreItem.findFirst({
+        where: {
+            franchiseId,
+            barCode: code,
+            ...(excludeId ? { id: { not: excludeId } } : {}),
+        },
+    });
+    return clash ? `Barcode already used by ${clash.tyreName}` : null;
+};
+export const getNextTyreBarcode = async (req, res) => {
+    try {
+        const barCode = await getNextBarcode(getFranchiseId(req));
+        return res.json({ success: true, barCode });
+    }
+    catch (error) {
+        console.error("NEXT BARCODE ERROR:", error);
+        return res
+            .status(500)
+            .json({ success: false, message: "Failed to generate barcode" });
+    }
+};
 // Create Tyre Item
 export const createTyreItem = async (req, res) => {
     try {
@@ -28,6 +67,14 @@ export const createTyreItem = async (req, res) => {
             return res
                 .status(400)
                 .json({ success: false, message: "Item Code already exists" });
+        }
+        const finalBarCode = body.barCodeMode === "auto"
+            ? await getNextBarcode(franchiseId)
+            : barCode?.trim() || null;
+        if (finalBarCode && body.barCodeMode !== "auto") {
+            const message = await checkManualBarcode(franchiseId, finalBarCode);
+            if (message)
+                return res.status(400).json({ success: false, message });
         }
         const item = await prisma.tyreItem.create({
             data: {
@@ -59,7 +106,7 @@ export const createTyreItem = async (req, res) => {
                 mrp: mrp ? Number(mrp) : 0,
                 openingStock: openingStock ? Number(openingStock) : 0,
                 minimumStock: minimumStock ? Number(minimumStock) : 0,
-                barCode: barCode || null,
+                barCode: finalBarCode,
                 warrantyMonths: warrantyMonths ? Number(warrantyMonths) : null,
                 warrantyKm: warrantyKm ? Number(warrantyKm) : null,
                 serialTracking: serialTracking || null,
@@ -166,6 +213,30 @@ export const updateTyreItem = async (req, res) => {
                     .json({ success: false, message: "Item Code already exists" });
             }
         }
+        const isAuto = !!existing.barCode?.startsWith(BARCODE_PREFIX);
+        const typed = body.barCode?.trim();
+        let finalBarCode = existing.barCode;
+        if (isAuto) {
+            if (body.barCodeMode === "manual" &&
+                typed &&
+                typed !== existing.barCode) {
+                return res
+                    .status(400)
+                    .json({
+                    success: false,
+                    message: "Auto-generated barcode cannot be changed",
+                });
+            }
+        }
+        else if (body.barCodeMode === "auto") {
+            finalBarCode = await getNextBarcode(franchiseId);
+        }
+        else if (typed && typed !== existing.barCode) {
+            const message = await checkManualBarcode(franchiseId, typed, id);
+            if (message)
+                return res.status(400).json({ success: false, message });
+            finalBarCode = typed;
+        }
         const updated = await prisma.tyreItem.update({
             where: { id },
             data: {
@@ -204,7 +275,7 @@ export const updateTyreItem = async (req, res) => {
                 minimumStock: body.minimumStock !== undefined
                     ? Number(body.minimumStock)
                     : existing.minimumStock,
-                barCode: body.barCode ?? existing.barCode,
+                barCode: finalBarCode,
                 warrantyMonths: body.warrantyMonths !== undefined
                     ? Number(body.warrantyMonths)
                     : existing.warrantyMonths,

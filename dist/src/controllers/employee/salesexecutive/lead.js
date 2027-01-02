@@ -19,6 +19,7 @@ export const createLead = async (req, res) => {
 export const getLeads = async (req, res) => {
     return LeadController.getLeads(req, res);
 };
+export const getLeadPayments = LeadController.getLeadPayments;
 export const getLeadsForCashReceipt = async (req, res) => {
     return LeadController.getLeadsForCashReceipt(req, res);
 };

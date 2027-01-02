@@ -339,4 +339,48 @@ export const deleteImplement = async (req, res) => {
         return sendError(res, 500, "Failed to delete implement");
     }
 };
+export const getActiveImplements = async (req, res) => {
+    try {
+        const implementsList = await prisma.implement.findMany({
+            where: { ...ownerWhere(req), status: "ACTIVE" },
+            orderBy: { id: "desc" },
+            include: {
+                category: { select: { id: true, categoryName: true } },
+                brand: { select: { id: true, brandName: true } },
+                model: { select: { id: true, modelName: true } },
+                variant: { select: { id: true, variantName: true } },
+                colour: { select: { id: true, colourName: true, colourCode: true } },
+            },
+        });
+        const data = implementsList.map((item) => ({
+            id: item.id,
+            operationType: item.operationType,
+            itemName: item.itemName,
+            itemCode: item.itemCode,
+            hsnCode: item.hsnCode,
+            unit: item.unit,
+            taxSlab: item.taxSlab,
+            categoryId: item.categoryId,
+            categoryName: item.category?.categoryName ?? "",
+            brandId: item.brandId,
+            brandName: item.brand?.brandName ?? "",
+            modelId: item.modelId,
+            modelName: item.model?.modelName ?? "",
+            variantId: item.variantId,
+            variantName: item.variant?.variantName ?? "",
+            colourId: item.colourId,
+            colourName: item.colour?.colourName ?? "",
+            colourCode: item.colour?.colourCode ?? "",
+            purchasePrice: item.purchasePrice,
+            salesPrice: item.salesPrice,
+            mrp: item.mrp,
+            status: item.status,
+        }));
+        return res.status(200).json({ success: true, data });
+    }
+    catch (e) {
+        console.error("getActiveImplements:", e);
+        return sendError(res, 500, "Failed to fetch active implements");
+    }
+};
 //# sourceMappingURL=implement.js.map

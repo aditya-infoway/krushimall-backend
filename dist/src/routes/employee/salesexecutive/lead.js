@@ -3,13 +3,14 @@ import * as LeadController from "../../../controllers/employee/salesexecutive/le
 import { verifyEmployeeToken } from "../../../middleware/employeeMiddleware.js";
 const router = Router();
 router.post("/", verifyEmployeeToken, LeadController.createLead);
-router.get("/", LeadController.getLeads);
-router.get("/pending", LeadController.getLeadsForCashReceipt);
-router.get("/:id", LeadController.getLeadById);
+router.get("/", verifyEmployeeToken, LeadController.getLeads);
+router.get("/pending", verifyEmployeeToken, LeadController.getLeadsForCashReceipt);
+router.get("/:id", verifyEmployeeToken, LeadController.getLeadById);
 router.put("/quotation/:id", verifyEmployeeToken, LeadController.updateQuotation);
-router.get("/quotation/history", LeadController.getQuotationHistoryList);
-router.get("/quotation/history/:id", LeadController.getQuotationHistoryByLeadId);
+router.get("/quotation/history", verifyEmployeeToken, LeadController.getQuotationHistoryList);
+router.get("/:id/payments", verifyEmployeeToken, LeadController.getLeadPayments);
+router.get("/quotation/history/:id", verifyEmployeeToken, LeadController.getQuotationHistoryByLeadId);
 router.get("/quotation/pdf/:id", LeadController.generateOrderBillPdf);
-router.get("/booking-balance", LeadController.getBookingBalance);
+router.get("/booking-balance", verifyEmployeeToken, LeadController.getBookingBalance);
 export default router;
 //# sourceMappingURL=lead.js.map

@@ -2,8 +2,9 @@ import prisma from "../lib/prisma.js";
 export const createVariant = async (req, res) => {
     try {
         const { categoryId, brandId, modelId, modelYearId, variantCode, variantName, status, } = req.body;
-        const existingVariant = await prisma.variant.findUnique({
-            where: { variantCode },
+        // 🔒 scoped to Superadmin's own variant codes
+        const existingVariant = await prisma.variant.findFirst({
+            where: { vendorId: null, variantCode },
         });
         if (existingVariant) {
             return res.status(400).json({
@@ -11,11 +12,10 @@ export const createVariant = async (req, res) => {
                 message: "Variant Code already exists",
             });
         }
-        const image = req.file
-            ? `/uploads/${req.file.filename}`
-            : null;
+        const image = req.file ? `/uploads/${req.file.filename}` : null;
         const variant = await prisma.variant.create({
             data: {
+                vendorId: null, // 🔒 Superadmin-owned
                 categoryId: Number(categoryId),
                 brandId: Number(brandId),
                 modelId: Number(modelId),
@@ -26,10 +26,7 @@ export const createVariant = async (req, res) => {
                 status: status || "ACTIVE",
             },
         });
-        return res.status(201).json({
-            success: true,
-            data: variant,
-        });
+        return res.status(201).json({ success: true, data: variant });
     }
     catch (error) {
         console.error(error);
@@ -43,8 +40,9 @@ export const updateVariant = async (req, res) => {
     try {
         const id = Number(req.params.id);
         const { categoryId, brandId, modelId, modelYearId, variantCode, variantName, status, } = req.body;
-        const existingVariant = await prisma.variant.findUnique({
-            where: { id },
+        // 🔒 only Superadmin's own variant
+        const existingVariant = await prisma.variant.findFirst({
+            where: { id, vendorId: null },
         });
         if (!existingVariant) {
             return res.status(404).json({
@@ -52,8 +50,10 @@ export const updateVariant = async (req, res) => {
                 message: "Variant not found",
             });
         }
+        // 🔒 scoped duplicate check (same vendor scope)
         const existingCode = await prisma.variant.findFirst({
             where: {
+                vendorId: null,
                 variantCode,
                 NOT: { id },
             },
@@ -80,10 +80,7 @@ export const updateVariant = async (req, res) => {
                 status,
             },
         });
-        return res.status(200).json({
-            success: true,
-            data: variant,
-        });
+        return res.status(200).json({ success: true, data: variant });
     }
     catch (error) {
         console.error(error);
@@ -96,15 +93,14 @@ export const updateVariant = async (req, res) => {
 export const getVariants = async (req, res) => {
     try {
         const variants = await prisma.variant.findMany({
+            where: { vendorId: null }, // 🔒
             include: {
                 category: true,
                 brand: true,
                 model: true,
                 modelYear: true,
             },
-            orderBy: {
-                id: "desc",
-            },
+            orderBy: { id: "desc" },
         });
         return res.status(200).json(variants);
     }
@@ -118,10 +114,8 @@ export const getVariants = async (req, res) => {
 };
 export const getVariantById = async (req, res) => {
     try {
-        const variant = await prisma.variant.findUnique({
-            where: {
-                id: Number(req.params.id),
-            },
+        const variant = await prisma.variant.findFirst({
+            where: { id: Number(req.params.id), vendorId: null }, // 🔒
             include: {
                 category: true,
                 brand: true,
@@ -147,11 +141,17 @@ export const getVariantById = async (req, res) => {
 };
 export const deleteVariant = async (req, res) => {
     try {
-        await prisma.variant.delete({
-            where: {
-                id: Number(req.params.id),
-            },
+        const id = Number(req.params.id);
+        const existing = await prisma.variant.findFirst({
+            where: { id, vendorId: null }, // 🔒
         });
+        if (!existing) {
+            return res.status(404).json({
+                success: false,
+                message: "Variant not found",
+            });
+        }
+        await prisma.variant.delete({ where: { id } });
         return res.status(200).json({
             success: true,
             message: "Variant deleted successfully",

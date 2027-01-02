@@ -28,6 +28,7 @@ const mediaUpload = upload.fields([
 ]);
 router.post("/", verifyVendorToken, mediaUpload, WebsiteVariantController.createWebsiteVariant);
 router.get("/", verifyVendorToken, WebsiteVariantController.getWebsiteVariants);
+router.get("/selectable", verifyVendorToken, WebsiteVariantController.getSelectableWebsiteVariants);
 router.get("/:id", verifyVendorToken, WebsiteVariantController.getWebsiteVariantById);
 router.put("/:id", verifyVendorToken, upload.any(), WebsiteVariantController.updateWebsiteVariant);
 router.put("/:id/save-step", verifyVendorToken, mediaUpload, WebsiteVariantController.saveStep);

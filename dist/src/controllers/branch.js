@@ -72,10 +72,12 @@ export const createBranch = async (req, res) => {
                 financialYear: true,
             },
         });
+        // Never send the password hash back to the client
+        const { password: _pw, ...safeBranch } = branch;
         res.status(201).json({
             success: true,
             message: "Branch created successfully.",
-            branch,
+            branch: safeBranch,
         });
     }
     catch (error) {
@@ -116,7 +118,9 @@ export const getBranches = async (req, res) => {
                 },
             },
         });
-        res.status(200).json(branches);
+        // Strip password hash from every branch before sending to client
+        const safeBranches = branches.map(({ password, ...rest }) => rest);
+        res.status(200).json(safeBranches);
     }
     catch (error) {
         console.log(error);
@@ -129,6 +133,12 @@ export const getBranches = async (req, res) => {
 export const getBranchById = async (req, res) => {
     try {
         const id = Number(req.params.id);
+        if (!req.params.id || !Number.isInteger(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Valid branch ID is required",
+            });
+        }
         const branch = await prisma.branch.findUnique({
             where: {
                 id,
@@ -140,26 +150,30 @@ export const getBranchById = async (req, res) => {
             },
         });
         if (!branch) {
-            res.status(404).json({
+            return res.status(404).json({
                 success: false,
-                message: "Branch not found.",
+                message: "Branch not found",
             });
-            return;
         }
-        res.status(200).json(branch);
+        // Strip password hash before sending to client — this is what was
+        // getting round-tripped back on Save and double-hashed on update
+        const { password, ...safeBranch } = branch;
+        return res.status(200).json({
+            success: true,
+            data: safeBranch,
+        });
     }
     catch (error) {
-        console.log(error);
-        res.status(500).json({
+        console.error("getBranchById error:", error);
+        return res.status(500).json({
             success: false,
-            message: "Unable to fetch branch.",
+            message: "Failed to fetch branch",
         });
     }
 };
 export const updateBranch = async (req, res) => {
     try {
         const id = Number(req.params.id);
-        console.log("Password received:", req.body.password);
         if (!id || Number.isNaN(id)) {
             res.status(400).json({
                 success: false,
@@ -230,7 +244,12 @@ export const updateBranch = async (req, res) => {
             ...(parsedIsActive !== undefined ? { isActive: parsedIsActive } : {}),
             ...(logoFile ? { logo: logoFile.filename } : {}),
         };
-        if (password) {
+        // Only (re)hash if a real, new plaintext password was sent.
+        // Guard against the case where the frontend round-tripped the
+        // existing bcrypt hash back to us (looks like $2a$/$2b$/$2y$...) —
+        // hashing that again would silently break the branch's login.
+        const looksAlreadyHashed = typeof password === "string" && /^\$2[aby]\$\d{2}\$/.test(password);
+        if (password && !looksAlreadyHashed) {
             data.password = await bcrypt.hash(password, 10);
         }
         const branch = await prisma.branch.update({
@@ -247,10 +266,11 @@ export const updateBranch = async (req, res) => {
                 },
             },
         });
+        const { password: _pw, ...safeBranch } = branch;
         res.status(200).json({
             success: true,
             message: "Branch updated successfully.",
-            branch,
+            branch: safeBranch,
         });
     }
     catch (error) {

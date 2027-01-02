@@ -1,9 +1,19 @@
 import prisma from "../lib/prisma.js";
 import { generateContraVoucher } from "../utils/generateContraVoucher.js";
 import ExcelJS from "exceljs";
+import fs from "fs";
+import path from "path";
+const getProofPath = (file) => file ? `/uploads/${file.filename}` : null;
+const removeProofFile = (filePath) => {
+    if (!filePath)
+        return;
+    const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+    fs.unlink(fullPath, () => { });
+};
 /* ===========================================================
    Generate Contra Voucher
 =========================================================== */
+const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
 export const getNextContraVoucher = async (req, res) => {
     try {
         const companyId = Number(req.query.companyId);
@@ -32,6 +42,7 @@ export const getNextContraVoucher = async (req, res) => {
    Create Contra
 =========================================================== */
 export const createContra = async (req, res) => {
+    const paymentProof = getProofPath(req.file);
     try {
         const { date, type, companyId, financialYearId, cashBankAccountId, oppAccountId, amount, narration, } = req.body;
         if (!date ||
@@ -41,12 +52,14 @@ export const createContra = async (req, res) => {
             !cashBankAccountId ||
             !oppAccountId ||
             !amount) {
+            removeProofFile(paymentProof);
             return res.status(400).json({
                 success: false,
                 message: "Missing required fields.",
             });
         }
         if (Number(cashBankAccountId) === Number(oppAccountId)) {
+            removeProofFile(paymentProof);
             return res.status(400).json({
                 success: false,
                 message: "Both accounts cannot be same.",
@@ -55,7 +68,9 @@ export const createContra = async (req, res) => {
         const user = req.user;
         const role = user?.role?.toUpperCase();
         const name = user?.employeeName || user?.name || "Admin";
+        const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
         if (role === "BRANCH" && !user?.branchId) {
+            removeProofFile(paymentProof);
             return res.status(400).json({
                 success: false,
                 message: "Branch ID missing from token — cannot create contra",
@@ -69,6 +84,7 @@ export const createContra = async (req, res) => {
             where: { id: Number(oppAccountId) },
         });
         if (!cashBank || !opposite) {
+            removeProofFile(paymentProof);
             return res.status(404).json({
                 success: false,
                 message: "Account not found.",
@@ -87,7 +103,8 @@ export const createContra = async (req, res) => {
                     oppAccountId: Number(oppAccountId),
                     amount: amountValue,
                     narration,
-                    createdById: Number(user.id),
+                    paymentProof,
+                    createdById: isEmployee ? Number(user.id) : null,
                     createdBy: name,
                     createdType: role,
                     branchId: user?.branchId ? Number(user.branchId) : null,
@@ -121,6 +138,7 @@ export const createContra = async (req, res) => {
     }
     catch (error) {
         console.log(error);
+        removeProofFile(paymentProof);
         return res.status(500).json({
             success: false,
             message: error.message || "Unable to create contra.",
@@ -131,7 +149,7 @@ export const getContras = async (req, res) => {
     try {
         const user = req.user;
         const role = user?.role?.toUpperCase();
-        const whereClause = {};
+        const whereClause = { franchiseId: null };
         if (role === "BRANCH") {
             whereClause.branchId = Number(user.branchId);
         }
@@ -189,7 +207,7 @@ export const getContraById = async (req, res) => {
         const id = Number(req.params.id);
         const user = req.user;
         const role = user?.role?.toUpperCase();
-        const whereClause = { id };
+        const whereClause = { id, franchiseId: null };
         if (role === "BRANCH") {
             whereClause.branchId = Number(user.branchId);
         }
@@ -226,6 +244,7 @@ export const getContraById = async (req, res) => {
 export const exportContraExcel = async (req, res) => {
     try {
         const contras = await prisma.contra.findMany({
+            where: { franchiseId: null },
             orderBy: {
                 id: "desc",
             },
@@ -267,9 +286,7 @@ export const exportContraExcel = async (req, res) => {
         contras.forEach((item, index) => {
             worksheet.addRow({
                 sr: index + 1,
-                date: item.date
-                    ? new Date(item.date).toLocaleDateString("en-GB")
-                    : "",
+                date: item.date ? new Date(item.date).toLocaleDateString("en-GB") : "",
                 voucherNo: item.voucherNo,
                 type: item.type,
                 cashBankAccount: item.cashBankAccount?.accountName || "",

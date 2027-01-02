@@ -1,7 +1,5 @@
-// import { Request, Response, NextFunction } from "express";
-// import jwt from "jsonwebtoken";
 import jwt from "jsonwebtoken";
-import prisma from "../lib/prisma.js"; // CHANGED: DB check ke liye chahiye
+import prisma from "../lib/prisma.js";
 export const verifyToken = async (req, res, next) => {
     try {
         const token = req.headers.authorization?.split(" ")[1];
@@ -11,15 +9,14 @@ export const verifyToken = async (req, res, next) => {
             });
         }
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        // CHANGED: DB me check karo ki ye abhi bhi "active" token hai
-        // (matlab kahin aur se dobara login nahi hua)
+        // Sirf check karo ki admin exist karta hai (activeToken check hata diya)
         const admin = await prisma.admin.findUnique({
             where: { id: decoded.id },
-            select: { activeToken: true },
+            select: { id: true },
         });
-        if (!admin || admin.activeToken !== token) {
+        if (!admin) {
             return res.status(401).json({
-                message: "Session expired. You have logged in from another device.",
+                message: "Admin not found",
             });
         }
         req.user = decoded;

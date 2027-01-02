@@ -4,8 +4,8 @@ import { verifyVendorToken } from "../../middleware/verifyVendorToken.js";
 const router = Router();
 // Public - Create Enquiry
 router.post("/", EquipmentEnquiryController.createEquipmentEnquiry);
-// Vendor Panel - Get All
-router.get("/", verifyVendorToken, EquipmentEnquiryController.getEquipmentEnquiries);
+// Vendor Panel - sirf apni enquiries ("/:id" se upar rehna chahiye)
+router.get(["/", "/vendor"], verifyVendorToken, EquipmentEnquiryController.getVendorEquipmentEnquiries);
 // Vendor Panel - Get Single
 router.get("/:id", verifyVendorToken, EquipmentEnquiryController.getEquipmentEnquiry);
 // Vendor Panel - Update

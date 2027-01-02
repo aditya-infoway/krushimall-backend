@@ -1,24 +1,68 @@
 import prisma from "../lib/prisma.js";
 // ==================================================
+// HELPERS
+// ==================================================
+const toNum = (value, fallback = 0) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+};
+// Teeno RTO charge + teeno sales price (Agriculture / Agriculture with family / Commercial)
+// Purane columns (rtoCharge, rtoTaxType, rtoTaxPercent, salesPrice) bhi bhar dete hain
+// taaki existing reports / dusre modules na tootein (default = Agriculture with family)
+const buildRtoAndSalesData = (body) => {
+    const rtoChargeAgriculture = toNum(body.rtoChargeAgriculture);
+    const rtoChargeAgricultureFamily = toNum(body.rtoChargeAgricultureFamily);
+    const rtoChargeCommercial = toNum(body.rtoChargeCommercial);
+    const salesPriceAgriculture = toNum(body.salesPriceAgriculture);
+    const salesPriceAgricultureFamily = toNum(body.salesPriceAgricultureFamily);
+    const salesPriceCommercial = toNum(body.salesPriceCommercial);
+    return {
+        rtoChargeAgriculture,
+        rtoChargeAgricultureFamily,
+        rtoChargeCommercial,
+        salesPriceAgriculture,
+        salesPriceAgricultureFamily,
+        salesPriceCommercial,
+        // legacy columns
+        rtoCharge: body.rtoCharge !== undefined
+            ? toNum(body.rtoCharge)
+            : rtoChargeAgricultureFamily,
+        rtoTaxType: body.rtoTaxType || "AgricultureFamily",
+        rtoTaxPercent: toNum(body.rtoTaxPercent, 1),
+        salesPrice: body.salesPrice !== undefined
+            ? toNum(body.salesPrice)
+            : salesPriceAgricultureFamily,
+    };
+};
+const buildAccessoriesCreate = (accessories = []) => accessories
+    .filter((a) => Number(a.accessoryId))
+    .map((a) => ({
+    accessoryId: Number(a.accessoryId),
+    qty: Number(a.qty || 1),
+    price: Number(a.price),
+    taxPercent: Number(a.taxPercent),
+    totalPrice: Number(a.totalPrice),
+}));
+// ==================================================
 // CREATE SHOWROOM VARIANT
 // ==================================================
 export const createShowroomVariant = async (req, res) => {
     try {
-        const { modelId, variantId, purPrice, purTaxPercent, exShowroomPrice, exShowroomTaxPercent, insurance, insuranceTaxPercent, rtoCharge, rtoTaxType, rtoTaxPercent, salesPrice, status, accessories = [], } = req.body;
+        const { modelId, variantId, purPrice, purTaxPercent, exShowroomPrice, exShowroomTaxPercent, insurance, insuranceTaxPercent, status, accessories = [], } = req.body;
         const selectedModelId = Number(modelId);
         const selectedVariantId = Number(variantId);
-        if (!selectedModelId ||
-            !selectedVariantId) {
+        if (!selectedModelId || !selectedVariantId) {
             return res.status(400).json({
                 success: false,
                 message: "Model and variant are required",
             });
         }
-        // Check variant belongs to selected model
+        // 🔒 verify variant AND its model are Superadmin-owned
         const selectedVariant = await prisma.variant.findFirst({
             where: {
                 id: selectedVariantId,
                 modelId: selectedModelId,
+                vendorId: null,
             },
         });
         if (!selectedVariant) {
@@ -27,11 +71,13 @@ export const createShowroomVariant = async (req, res) => {
                 message: "Selected variant does not belong to selected model",
             });
         }
-        // Check duplicate
+        // 🔒 duplicate check scoped to Superadmin (via relation)
         const existing = await prisma.showroomVariant.findFirst({
             where: {
                 modelId: selectedModelId,
                 variantId: selectedVariantId,
+                model: { vendorId: null },
+                variant: { vendorId: null },
             },
         });
         if (existing) {
@@ -52,19 +98,11 @@ export const createShowroomVariant = async (req, res) => {
                 exShowroomTaxPercent: Number(exShowroomTaxPercent),
                 insurance: Number(insurance),
                 insuranceTaxPercent: Number(insuranceTaxPercent),
-                rtoCharge: Number(rtoCharge),
-                rtoTaxType,
-                rtoTaxPercent: Number(rtoTaxPercent),
-                salesPrice: Number(salesPrice),
+                // RTO charges + sales prices (type wise)
+                ...buildRtoAndSalesData(req.body),
                 status: status || "ACTIVE",
                 accessories: {
-                    create: accessories.map((a) => ({
-                        accessoryId: Number(a.accessoryId),
-                        qty: Number(a.qty || 1),
-                        price: Number(a.price),
-                        taxPercent: Number(a.taxPercent),
-                        totalPrice: Number(a.totalPrice),
-                    })),
+                    create: buildAccessoriesCreate(accessories),
                 },
             },
             include: {
@@ -97,25 +135,21 @@ export const createShowroomVariant = async (req, res) => {
 export const getShowroomVariants = async (req, res) => {
     try {
         const variants = await prisma.showroomVariant.findMany({
+            where: {
+                model: { vendorId: null }, // 🔒
+                variant: { vendorId: null }, // 🔒
+            },
             include: {
                 model: true,
                 variant: true,
-                accessories: {
-                    include: {
-                        accessory: true,
-                    },
-                },
+                accessories: { include: { accessory: true } },
             },
-            orderBy: {
-                id: "desc",
-            },
+            orderBy: { id: "desc" },
         });
         const formatted = variants.map((item) => ({
             ...item,
             model: item.model.modelName,
-            variantName: item.variant
-                ?.variantName ||
-                item.variantName,
+            variantName: item.variant?.variantName || item.variantName,
         }));
         return res.status(200).json({
             success: true,
@@ -136,18 +170,16 @@ export const getShowroomVariants = async (req, res) => {
 export const getShowroomVariantById = async (req, res) => {
     try {
         const id = Number(req.params.id);
-        const showroomVariant = await prisma.showroomVariant.findUnique({
+        const showroomVariant = await prisma.showroomVariant.findFirst({
             where: {
                 id,
+                model: { vendorId: null }, // 🔒
+                variant: { vendorId: null }, // 🔒
             },
             include: {
                 model: true,
                 variant: true,
-                accessories: {
-                    include: {
-                        accessory: true,
-                    },
-                },
+                accessories: { include: { accessory: true } },
             },
         });
         if (!showroomVariant) {
@@ -156,10 +188,7 @@ export const getShowroomVariantById = async (req, res) => {
                 message: "Showroom variant not found",
             });
         }
-        return res.status(200).json({
-            success: true,
-            data: showroomVariant,
-        });
+        return res.status(200).json({ success: true, data: showroomVariant });
     }
     catch (error) {
         console.error("GET SHOWROOM VARIANT ERROR:", error);
@@ -175,21 +204,35 @@ export const getShowroomVariantById = async (req, res) => {
 export const updateShowroomVariant = async (req, res) => {
     try {
         const id = Number(req.params.id);
-        const { modelId, variantId, purPrice, purTaxPercent, exShowroomPrice, exShowroomTaxPercent, insurance, insuranceTaxPercent, rtoCharge, rtoTaxType, rtoTaxPercent, salesPrice, status, accessories = [], } = req.body;
+        const { modelId, variantId, purPrice, purTaxPercent, exShowroomPrice, exShowroomTaxPercent, insurance, insuranceTaxPercent, status, accessories = [], } = req.body;
         const selectedModelId = Number(modelId);
         const selectedVariantId = Number(variantId);
-        if (!selectedModelId ||
-            !selectedVariantId) {
+        if (!selectedModelId || !selectedVariantId) {
             return res.status(400).json({
                 success: false,
                 message: "Model and variant are required",
             });
         }
-        // Check selected variant belongs to model
+        // 🔒 ensure record is Superadmin-owned before updating
+        const owned = await prisma.showroomVariant.findFirst({
+            where: {
+                id,
+                model: { vendorId: null },
+                variant: { vendorId: null },
+            },
+        });
+        if (!owned) {
+            return res.status(404).json({
+                success: false,
+                message: "Showroom variant not found",
+            });
+        }
+        // 🔒 Check selected variant belongs to model AND is Superadmin-owned
         const selectedVariant = await prisma.variant.findFirst({
             where: {
                 id: selectedVariantId,
                 modelId: selectedModelId,
+                vendorId: null,
             },
         });
         if (!selectedVariant) {
@@ -198,7 +241,7 @@ export const updateShowroomVariant = async (req, res) => {
                 message: "Selected variant does not belong to selected model",
             });
         }
-        // Check duplicate except current record
+        // 🔒 Check duplicate except current record (scoped to Superadmin)
         const existing = await prisma.showroomVariant.findFirst({
             where: {
                 id: {
@@ -206,6 +249,8 @@ export const updateShowroomVariant = async (req, res) => {
                 },
                 modelId: selectedModelId,
                 variantId: selectedVariantId,
+                model: { vendorId: null },
+                variant: { vendorId: null },
             },
         });
         if (existing) {
@@ -234,20 +279,11 @@ export const updateShowroomVariant = async (req, res) => {
                     exShowroomTaxPercent: Number(exShowroomTaxPercent),
                     insurance: Number(insurance),
                     insuranceTaxPercent: Number(insuranceTaxPercent),
-                    rtoCharge: Number(rtoCharge),
-                    rtoTaxType,
-                    rtoTaxPercent: Number(rtoTaxPercent),
-                    salesPrice: Number(salesPrice),
+                    // RTO charges + sales prices (type wise)
+                    ...buildRtoAndSalesData(req.body),
                     status: status || "ACTIVE",
                     accessories: {
-                        create: accessories.map((a) => ({
-                            accessoryId: Number(a.accessoryId),
-                            qty: Number(a.qty ||
-                                1),
-                            price: Number(a.price),
-                            taxPercent: Number(a.taxPercent),
-                            totalPrice: Number(a.totalPrice),
-                        })),
+                        create: buildAccessoriesCreate(accessories),
                     },
                 },
                 include: {
@@ -281,11 +317,21 @@ export const updateShowroomVariant = async (req, res) => {
 export const deleteShowroomVariant = async (req, res) => {
     try {
         const id = Number(req.params.id);
-        await prisma.showroomVariant.delete({
+        // 🔒 ensure record is Superadmin-owned
+        const owned = await prisma.showroomVariant.findFirst({
             where: {
                 id,
+                model: { vendorId: null },
+                variant: { vendorId: null },
             },
         });
+        if (!owned) {
+            return res.status(404).json({
+                success: false,
+                message: "Showroom variant not found",
+            });
+        }
+        await prisma.showroomVariant.delete({ where: { id } });
         return res.status(200).json({
             success: true,
             message: "Showroom Variant deleted successfully",

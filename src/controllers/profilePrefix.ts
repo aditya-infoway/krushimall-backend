@@ -1,143 +1,110 @@
 import { Request, Response } from "express";
 import prisma from "../lib/prisma.js";
 
-export const createPrefix = async (
-  req: Request,
-  res: Response
-) => {
+const getFranchiseId = (req: Request): number | null =>
+  (req as any).franchise?.id ?? null;
+
+const fail = (res: Response, error: unknown, message: string) => {
+  console.error(error);
+  return res.status(500).json({ success: false, message });
+};
+
+const notFound = (res: Response) =>
+  res.status(404).json({ success: false, message: "Prefix not found" });
+
+const exists = (res: Response) =>
+  res.status(400).json({ success: false, message: "Prefix already exists" });
+
+export const createPrefix = async (req: Request, res: Response) => {
   try {
     const { prefixFor, prefix } = req.body;
+    const franchiseId = getFranchiseId(req);
 
-    const existing = await prisma.profilePrefix.findUnique({
-      where: {
-        prefixFor,
-      },
+    const existing = await prisma.profilePrefix.findFirst({
+      where: { prefixFor, franchiseId },
     });
-
-    if (existing) {
-      return res.status(400).json({
-        success: false,
-        message: "Prefix already exists",
-      });
-    }
+    if (existing) return exists(res);
 
     const data = await prisma.profilePrefix.create({
-      data: {
-        prefixFor,
-        prefix,
-      },
+      data: { prefixFor, prefix, franchiseId },
     });
 
-    return res.status(201).json({
-      success: true,
-      data,
-    });
+    return res.status(201).json({ success: true, data });
   } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to create prefix",
-    });
+    return fail(res, error, "Failed to create prefix");
   }
 };
-export const getPrefixes = async (
-  req: Request,
-  res: Response
-) => {
+
+export const getPrefixes = async (req: Request, res: Response) => {
   try {
     const data = await prisma.profilePrefix.findMany({
-      orderBy: {
-        id: "desc",
-      },
+      where: { franchiseId: getFranchiseId(req) },
+      orderBy: { id: "desc" },
     });
 
-    return res.status(200).json({
-      success: true,
-      data,
-    });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch prefixes",
-    });
+    return fail(res, error, "Failed to fetch prefixes");
   }
 };
-export const getPrefixById = async (
-  req: Request,
-  res: Response
-) => {
+
+export const getPrefixById = async (req: Request, res: Response) => {
   try {
-    const data = await prisma.profilePrefix.findUnique({
+    const data = await prisma.profilePrefix.findFirst({
+      where: { id: Number(req.params.id), franchiseId: getFranchiseId(req) },
+    });
+    if (!data) return notFound(res);
+
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return fail(res, error, "Failed to fetch prefix");
+  }
+};
+
+export const updatePrefix = async (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const franchiseId = getFranchiseId(req);
+    const { prefixFor, prefix } = req.body;
+
+    const current = await prisma.profilePrefix.findFirst({
+      where: { id, franchiseId },
+    });
+    if (!current) return notFound(res);
+
+    const duplicate = await prisma.profilePrefix.findFirst({
       where: {
-        id: Number(req.params.id),
+        prefixFor: prefixFor ?? current.prefixFor,
+        franchiseId,
+        id: { not: id },
       },
     });
+    if (duplicate) return exists(res);
 
-    return res.status(200).json({
-      success: true,
-      data,
-    });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed",
-    });
-  }
-};
-export const updatePrefix = async (
-  req: Request,
-  res: Response
-) => {
-  try {
     const data = await prisma.profilePrefix.update({
-      where: {
-        id: Number(req.params.id),
-      },
-      data: {
-        prefixFor: req.body.prefixFor,
-        prefix: req.body.prefix,
-      },
+      where: { id },
+      data: { prefixFor, prefix },
     });
 
-    return res.status(200).json({
-      success: true,
-      data,
-    });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update prefix",
-    });
+    return fail(res, error, "Failed to update prefix");
   }
 };
-export const deletePrefix = async (
-  req: Request,
-  res: Response
-) => {
+
+export const deletePrefix = async (req: Request, res: Response) => {
   try {
-    await prisma.profilePrefix.delete({
-      where: {
-        id: Number(req.params.id),
-      },
-    });
+    const id = Number(req.params.id);
 
-    return res.status(200).json({
-      success: true,
-      message: "Deleted successfully",
+    const current = await prisma.profilePrefix.findFirst({
+      where: { id, franchiseId: getFranchiseId(req) },
     });
+    if (!current) return notFound(res);
+
+    await prisma.profilePrefix.delete({ where: { id } });
+
+    return res.status(200).json({ success: true, message: "Deleted successfully" });
   } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to delete",
-    });
+    return fail(res, error, "Failed to delete");
   }
 };

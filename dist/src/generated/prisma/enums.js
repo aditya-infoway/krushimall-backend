@@ -7,5 +7,66 @@
 *
 * 🟢 You can import this file directly.
 */
-export {};
+export const ProductType = {
+    SIMPLE: 'SIMPLE',
+    VARIABLE: 'VARIABLE'
+};
+export const StockStatus = {
+    IN_STOCK: 'IN_STOCK',
+    OUT_OF_STOCK: 'OUT_OF_STOCK'
+};
+export const ProductCondition = {
+    NEW: 'NEW',
+    USED: 'USED'
+};
+export const ReturnPolicy = {
+    NONE: 'NONE',
+    DAYS_7: 'DAYS_7',
+    DAYS_15: 'DAYS_15',
+    DAYS_30: 'DAYS_30'
+};
+export const ProductVerificationStatus = {
+    PENDING: 'PENDING',
+    APPROVED: 'APPROVED',
+    REJECTED: 'REJECTED'
+};
+export const CouponType = {
+    PERCENTAGE: 'PERCENTAGE',
+    FIXED: 'FIXED'
+};
+export const CouponApplyOn = {
+    ALL_PRODUCTS: 'ALL_PRODUCTS',
+    SPECIFIC_PRODUCTS: 'SPECIFIC_PRODUCTS'
+};
+export const CouponStatus = {
+    ACTIVE: 'ACTIVE',
+    INACTIVE: 'INACTIVE'
+};
+export const WebPaymentMethod = {
+    COD: 'COD',
+    ONLINE: 'ONLINE'
+};
+export const WebPaymentStatus = {
+    PENDING: 'PENDING',
+    PAID: 'PAID',
+    FAILED: 'FAILED'
+};
+export const WebOrderStatus = {
+    PLACED: 'PLACED',
+    CONFIRMED: 'CONFIRMED',
+    PACKAGING: 'PACKAGING',
+    OUT_FOR_DELIVERY: 'OUT_FOR_DELIVERY',
+    SHIPPED: 'SHIPPED',
+    DELIVERED: 'DELIVERED',
+    CANCELLED: 'CANCELLED'
+};
+export const WebOrderItemStatus = {
+    PLACED: 'PLACED',
+    CONFIRMED: 'CONFIRMED',
+    PACKAGING: 'PACKAGING',
+    OUT_FOR_DELIVERY: 'OUT_FOR_DELIVERY',
+    SHIPPED: 'SHIPPED',
+    DELIVERED: 'DELIVERED',
+    CANCELLED: 'CANCELLED'
+};
 //# sourceMappingURL=enums.js.map

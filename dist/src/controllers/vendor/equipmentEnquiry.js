@@ -1,78 +1,42 @@
 import prisma from "../../lib/prisma.js";
-// ============================================================
-// CREATE EQUIPMENT ENQUIRY
-// ============================================================
+const getVendorId = (req) => Number(req.vendor?.vendorId);
+const fail = (res, status, message) => res.status(status).json({ success: false, message });
+// enquiry tabhi milegi jab equipment is vendor ka ho
+const findOwnEnquiry = async (req) => {
+    const id = Number(req.params.id);
+    const vendorId = getVendorId(req);
+    if (!Number.isInteger(id) || !vendorId)
+        return null;
+    return prisma.equipmentEnquiry.findFirst({
+        where: { id, equipment: { is: { vendorId } } },
+        include: { equipment: true },
+    });
+};
+// ─── CREATE (public) ───────────────────────────────────────
 export const createEquipmentEnquiry = async (req, res) => {
     try {
-        const { equipmentId, fullName, email, mobile, state, city, address, pincode, } = req.body;
-        // =========================
-        // VALIDATION
-        // =========================
-        if (!equipmentId) {
-            return res.status(400).json({
-                success: false,
-                message: "Equipment is required.",
-            });
-        }
-        if (!fullName) {
-            return res.status(400).json({
-                success: false,
-                message: "Full name is required.",
-            });
-        }
-        if (!email) {
-            return res.status(400).json({
-                success: false,
-                message: "Email is required.",
-            });
-        }
-        if (!mobile) {
-            return res.status(400).json({
-                success: false,
-                message: "Mobile number is required.",
-            });
-        }
-        if (!state) {
-            return res.status(400).json({
-                success: false,
-                message: "State is required.",
-            });
-        }
-        if (!city) {
-            return res.status(400).json({
-                success: false,
-                message: "City is required.",
-            });
-        }
-        if (!/^[0-9]{10}$/.test(mobile)) {
-            return res.status(400).json({
-                success: false,
-                message: "Please enter a valid 10 digit mobile number.",
-            });
-        }
-        if (pincode && !/^[0-9]{6}$/.test(pincode)) {
-            return res.status(400).json({
-                success: false,
-                message: "Please enter a valid 6 digit pincode.",
-            });
-        }
-        // =========================
-        // CHECK EQUIPMENT
-        // =========================
+        const { equipmentId, fullName, email, mobile, state, city, address, pincode } = req.body;
+        if (!equipmentId)
+            return fail(res, 400, "Equipment is required.");
+        if (!fullName)
+            return fail(res, 400, "Full name is required.");
+        if (!email)
+            return fail(res, 400, "Email is required.");
+        if (!mobile)
+            return fail(res, 400, "Mobile number is required.");
+        if (!state)
+            return fail(res, 400, "State is required.");
+        if (!city)
+            return fail(res, 400, "City is required.");
+        if (!/^[0-9]{10}$/.test(mobile))
+            return fail(res, 400, "Please enter a valid 10 digit mobile number.");
+        if (pincode && !/^[0-9]{6}$/.test(pincode))
+            return fail(res, 400, "Please enter a valid 6 digit pincode.");
         const equipment = await prisma.equipmentVariant.findUnique({
-            where: {
-                id: Number(equipmentId),
-            },
+            where: { id: Number(equipmentId) },
         });
-        if (!equipment) {
-            return res.status(404).json({
-                success: false,
-                message: "Equipment not found.",
-            });
-        }
-        // =========================
-        // CREATE ENQUIRY
-        // =========================
+        if (!equipment)
+            return fail(res, 404, "Equipment not found.");
         const enquiry = await prisma.equipmentEnquiry.create({
             data: {
                 equipmentId: Number(equipmentId),
@@ -93,158 +57,68 @@ export const createEquipmentEnquiry = async (req, res) => {
     }
     catch (error) {
         console.error("Create equipment enquiry error:", error);
-        return res.status(500).json({
-            success: false,
-            message: "Failed to submit enquiry.",
-        });
+        return fail(res, 500, "Failed to submit enquiry.");
     }
 };
-// ============================================================
-// GET ALL EQUIPMENT ENQUIRIES
-// ============================================================
-export const getEquipmentEnquiries = async (req, res) => {
+// ─── LIST (sirf apni) ──────────────────────────────────────
+export const getVendorEquipmentEnquiries = async (req, res) => {
     try {
+        const vendorId = getVendorId(req);
+        if (!vendorId)
+            return fail(res, 401, "Vendor not authenticated");
         const enquiries = await prisma.equipmentEnquiry.findMany({
-            include: {
-                equipment: true,
-            },
-            orderBy: {
-                createdAt: "desc",
-            },
+            where: { equipment: { is: { vendorId } } },
+            include: { equipment: true },
+            orderBy: { createdAt: "desc" },
         });
-        return res.json({
-            success: true,
-            data: enquiries,
-        });
+        return res.json({ success: true, data: enquiries });
     }
     catch (error) {
-        console.error("Get equipment enquiries error:", error);
-        return res.status(500).json({
-            success: false,
-            message: "Error fetching enquiries.",
-        });
+        console.error("Get vendor equipment enquiries error:", error);
+        return fail(res, 500, "Error fetching enquiries.");
     }
 };
-// ============================================================
-// GET SINGLE EQUIPMENT ENQUIRY
-// ============================================================
+// koi aur route purana naam use kare to bhi filtered list hi mile
+export const getEquipmentEnquiries = getVendorEquipmentEnquiries;
+// ─── SINGLE ────────────────────────────────────────────────
 export const getEquipmentEnquiry = async (req, res) => {
+    // "/vendor" request yahan aa jaye to list de do
+    if (req.params.id === "vendor")
+        return getVendorEquipmentEnquiries(req, res);
     try {
-        const enquiry = await prisma.equipmentEnquiry.findUnique({
-            where: {
-                id: Number(req.params.id),
-            },
-            include: {
-                equipment: true,
-            },
-        });
-        if (!enquiry) {
-            return res.status(404).json({
-                success: false,
-                message: "Enquiry not found.",
-            });
-        }
-        return res.json({
-            success: true,
-            data: enquiry,
-        });
+        const enquiry = await findOwnEnquiry(req);
+        if (!enquiry)
+            return fail(res, 404, "Enquiry not found.");
+        return res.json({ success: true, data: enquiry });
     }
     catch (error) {
         console.error("Get equipment enquiry error:", error);
-        return res.status(500).json({
-            success: false,
-            message: "Error fetching enquiry.",
-        });
+        return fail(res, 500, "Error fetching enquiry.");
     }
 };
-// ============================================================
-// UPDATE EQUIPMENT ENQUIRY
-// ============================================================
+// ─── UPDATE ────────────────────────────────────────────────
 export const updateEquipmentEnquiry = async (req, res) => {
     try {
-        const { id } = req.params;
-        const { equipmentId, fullName, email, mobile, state, city, address, pincode, status, } = req.body;
-        // =========================
-        // CHECK ENQUIRY
-        // =========================
-        const enquiry = await prisma.equipmentEnquiry.findUnique({
-            where: {
-                id: Number(id),
-            },
+        const enquiry = await findOwnEnquiry(req);
+        if (!enquiry)
+            return fail(res, 404, "Enquiry not found.");
+        const { mobile, pincode } = req.body;
+        if (mobile && !/^[0-9]{10}$/.test(mobile))
+            return fail(res, 400, "Please enter a valid 10 digit mobile number.");
+        if (pincode && !/^[0-9]{6}$/.test(pincode))
+            return fail(res, 400, "Please enter a valid 6 digit pincode.");
+        const data = {};
+        ["fullName", "email", "mobile", "state", "city", "status"].forEach((k) => {
+            if (req.body[k] !== undefined)
+                data[k] = String(req.body[k]).trim();
         });
-        if (!enquiry) {
-            return res.status(404).json({
-                success: false,
-                message: "Enquiry not found.",
-            });
-        }
-        // =========================
-        // CHECK EQUIPMENT
-        // =========================
-        if (equipmentId !== undefined) {
-            const equipment = await prisma.equipmentVariant.findUnique({
-                where: {
-                    id: Number(equipmentId),
-                },
-            });
-            if (!equipment) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Equipment not found.",
-                });
-            }
-        }
-        // =========================
-        // VALIDATION
-        // =========================
-        if (mobile && !/^[0-9]{10}$/.test(mobile)) {
-            return res.status(400).json({
-                success: false,
-                message: "Please enter a valid 10 digit mobile number.",
-            });
-        }
-        if (pincode && !/^[0-9]{6}$/.test(pincode)) {
-            return res.status(400).json({
-                success: false,
-                message: "Please enter a valid 6 digit pincode.",
-            });
-        }
-        // =========================
-        // UPDATE
-        // =========================
+        ["address", "pincode"].forEach((k) => {
+            if (req.body[k] !== undefined)
+                data[k] = req.body[k]?.trim() || null;
+        });
         const updated = await prisma.equipmentEnquiry.update({
-            where: {
-                id: Number(id),
-            },
-            data: {
-                ...(equipmentId !== undefined && {
-                    equipmentId: Number(equipmentId),
-                }),
-                ...(fullName !== undefined && {
-                    fullName: fullName.trim(),
-                }),
-                ...(email !== undefined && {
-                    email: email.trim(),
-                }),
-                ...(mobile !== undefined && {
-                    mobile: mobile.trim(),
-                }),
-                ...(state !== undefined && {
-                    state: state.trim(),
-                }),
-                ...(city !== undefined && {
-                    city: city.trim(),
-                }),
-                ...(address !== undefined && {
-                    address: address?.trim() || null,
-                }),
-                ...(pincode !== undefined && {
-                    pincode: pincode?.trim() || null,
-                }),
-                ...(status !== undefined && {
-                    status: status.trim(),
-                }),
-            },
+            where: { id: enquiry.id },
+            data,
         });
         return res.json({
             success: true,
@@ -254,51 +128,21 @@ export const updateEquipmentEnquiry = async (req, res) => {
     }
     catch (error) {
         console.error("Update equipment enquiry error:", error);
-        return res.status(500).json({
-            success: false,
-            message: "Error updating enquiry.",
-        });
+        return fail(res, 500, "Error updating enquiry.");
     }
 };
-// ============================================================
-// DELETE EQUIPMENT ENQUIRY
-// ============================================================
+// ─── DELETE ────────────────────────────────────────────────
 export const deleteEquipmentEnquiry = async (req, res) => {
     try {
-        const { id } = req.params;
-        // =========================
-        // CHECK ENQUIRY
-        // =========================
-        const enquiry = await prisma.equipmentEnquiry.findUnique({
-            where: {
-                id: Number(id),
-            },
-        });
-        if (!enquiry) {
-            return res.status(404).json({
-                success: false,
-                message: "Enquiry not found.",
-            });
-        }
-        // =========================
-        // DELETE
-        // =========================
-        await prisma.equipmentEnquiry.delete({
-            where: {
-                id: Number(id),
-            },
-        });
-        return res.json({
-            success: true,
-            message: "Enquiry deleted successfully.",
-        });
+        const enquiry = await findOwnEnquiry(req);
+        if (!enquiry)
+            return fail(res, 404, "Enquiry not found.");
+        await prisma.equipmentEnquiry.delete({ where: { id: enquiry.id } });
+        return res.json({ success: true, message: "Enquiry deleted successfully." });
     }
     catch (error) {
         console.error("Delete equipment enquiry error:", error);
-        return res.status(500).json({
-            success: false,
-            message: "Error deleting enquiry.",
-        });
+        return fail(res, 500, "Error deleting enquiry.");
     }
 };
 //# sourceMappingURL=equipmentEnquiry.js.map

@@ -3,6 +3,40 @@ import { generateBillNo } from "../utils/generatepurchaseBillNo.js";
 import { generateVehicleSerialNo } from "../utils/generateVehicleSerialNo.js";
 import { generateCashPaymentVoucher } from "../utils/generateCashPaymentVoucher.js";
 import { generateBankPaymentVoucher } from "../utils/generateBankPaymentVoucher.js";
+// Roles jinki id Employee table mein NAHI hoti (alag tables se login)
+const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
+// Token se creator ki details nikalta hai.
+// createdById sirf tab set hoga jab creator Employee table ka ho,
+// warna FK (createdById -> Employee.id) violate hota hai.
+const getCreatorInfo = (user) => {
+    const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
+    const name = user?.employeeName || user?.name || "Admin";
+    const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role);
+    return {
+        role,
+        name,
+        createdById: isEmployee && user?.id ? Number(user.id) : null,
+    };
+};
+// Safely parses "dd-mm-yyyy" (frontend format) or "yyyy-mm-dd"/ISO into a valid Date
+const parseDate = (value) => {
+    if (!value)
+        return null;
+    if (typeof value === "string" && value.includes("-")) {
+        const parts = value.split("-");
+        // Already yyyy-mm-dd (or ISO) — first part is the 4-digit year
+        if (parts[0].length === 4) {
+            const d = new Date(value);
+            return isNaN(d.getTime()) ? null : d;
+        }
+        // dd-mm-yyyy -> convert to yyyy-mm-dd
+        const [day, month, year] = parts;
+        const d = new Date(`${year}-${month}-${day}`);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    const d = new Date(value);
+    return isNaN(d.getTime()) ? null : d;
+};
 export const createPurchase = async (req, res) => {
     try {
         const { companyId, financialYearId, accountId, purchaseDate, purchaseBillNo, purchaseLocation, dueDate, terms, narration, cashAccountId, bankAccountId, paymentMode, chequeNo, chequeDate, clearDate, bankNarration, freightCharge, insurance, otherCharge, roundAmount, totalQty, totalAmount, cgst, sgst, igst, grandTotal, items, } = req.body;
@@ -96,8 +130,7 @@ export const createPurchase = async (req, res) => {
         }
         const billNo = await generateBillNo("PURCHASE", "purchase", Number(companyId), Number(financialYearId));
         const user = req.user;
-        const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-        const name = user?.employeeName || user?.name || "Admin";
+        const { role, name, createdById } = getCreatorInfo(user);
         const purchase = await prisma.purchase.create({
             data: {
                 companyId: Number(companyId),
@@ -107,8 +140,8 @@ export const createPurchase = async (req, res) => {
                 purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
                 purchaseBillNo,
                 purchaseLocation,
-                createdById: Number(user.id),
-                createdBy: user.employeeName || user.name,
+                createdById,
+                createdBy: name,
                 createdType: role,
                 dueDate: dueDate ? new Date(dueDate) : null,
                 terms,
@@ -163,18 +196,18 @@ export const createPurchase = async (req, res) => {
             });
             if (account) {
                 const currentBalance = Number(account.closingBalance || 0);
-                const purchaseAmount = Number(grandTotal || 0);
+                const creditAmount = Number(grandTotal || 0);
                 let closingBalance = currentBalance;
                 let balanceType = account.drCr;
                 if (balanceType === "Cr") {
-                    closingBalance += purchaseAmount;
+                    closingBalance += creditAmount;
                 }
                 else {
-                    if (currentBalance >= purchaseAmount) {
-                        closingBalance -= purchaseAmount;
+                    if (currentBalance >= creditAmount) {
+                        closingBalance -= creditAmount;
                     }
                     else {
-                        closingBalance = purchaseAmount - currentBalance;
+                        closingBalance = creditAmount - currentBalance;
                         balanceType = "Cr";
                     }
                 }
@@ -193,46 +226,17 @@ export const createPurchase = async (req, res) => {
             });
             if (account) {
                 const currentBalance = Number(account.closingBalance || 0);
-                const purchaseAmount = Number(grandTotal || 0);
+                const cashAmount = Number(grandTotal || 0);
                 await prisma.account.update({
                     where: {
                         id: Number(cashAccountId),
                     },
                     data: {
-                        closingBalance: currentBalance - purchaseAmount,
+                        closingBalance: currentBalance - cashAmount,
                         drCr: "Dr",
                     },
                 });
             }
-            // // Supplier (+)
-            // if (accountId) {
-            //   const supplier = await prisma.account.findUnique({
-            //     where: { id: Number(accountId) },
-            //   });
-            //   if (supplier) {
-            //     const currentBalance = Number(supplier.closingBalance || 0);
-            //     const purchaseAmount = Number(grandTotal || 0);
-            //     let closingBalance = currentBalance;
-            //     let balanceType = supplier.drCr;
-            //     if (balanceType === "Cr") {
-            //       closingBalance += purchaseAmount;
-            //     } else {
-            //       if (currentBalance >= purchaseAmount) {
-            //         closingBalance -= purchaseAmount;
-            //       } else {
-            //         closingBalance = purchaseAmount - currentBalance;
-            //         balanceType = "Cr";
-            //       }
-            //     }
-            //     await prisma.account.update({
-            //       where: { id: Number(accountId) },
-            //       data: {
-            //         closingBalance,
-            //         drCr: balanceType,
-            //       },
-            //     });
-            //   }
-            // }
         }
         // BANK PURCHASE
         else if (terms?.toLowerCase() === "bank" && bankAccountId) {
@@ -241,46 +245,17 @@ export const createPurchase = async (req, res) => {
             });
             if (account) {
                 const currentBalance = Number(account.closingBalance || 0);
-                const purchaseAmount = Number(grandTotal || 0);
+                const bankAmount = Number(grandTotal || 0);
                 await prisma.account.update({
                     where: {
                         id: Number(bankAccountId),
                     },
                     data: {
-                        closingBalance: currentBalance - purchaseAmount,
+                        closingBalance: currentBalance - bankAmount,
                         drCr: "Dr",
                     },
                 });
             }
-            // // Supplier (+)
-            // if (accountId) {
-            //   const supplier = await prisma.account.findUnique({
-            //     where: { id: Number(accountId) },
-            //   });
-            //   if (supplier) {
-            //     const currentBalance = Number(supplier.closingBalance || 0);
-            //     const purchaseAmount = Number(grandTotal || 0);
-            //     let closingBalance = currentBalance;
-            //     let balanceType = supplier.drCr;
-            //     if (balanceType === "Cr") {
-            //       closingBalance += purchaseAmount;
-            //     } else {
-            //       if (currentBalance >= purchaseAmount) {
-            //         closingBalance -= purchaseAmount;
-            //       } else {
-            //         closingBalance = purchaseAmount - currentBalance;
-            //         balanceType = "Cr";
-            //       }
-            //     }
-            //     await prisma.account.update({
-            //       where: { id: Number(accountId) },
-            //       data: {
-            //         closingBalance,
-            //         drCr: balanceType,
-            //       },
-            //     });
-            //   }
-            // }
         }
         if (terms?.toLowerCase() === "cash" && cashAccountId) {
             const voucherNo = await generateCashPaymentVoucher(Number(companyId), Number(financialYearId));
@@ -469,7 +444,18 @@ export const verifyPurchase = async (req, res) => {
 };
 export const getPurchases = async (req, res) => {
     try {
+        const user = req.user;
+        const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
+        // Roles jinko SABHI purchases dikhni chahiye
+        const hasFullAccess = NON_EMPLOYEE_ROLES.includes(role);
+        // Admin/Branch ko sab kuch, Employee ko sirf apni khud ki
+        const whereCondition = hasFullAccess
+            ? {}
+            : {
+                createdById: Number(user.id),
+            };
         const purchases = await prisma.purchase.findMany({
+            where: whereCondition,
             include: {
                 account: true,
                 items: true,
@@ -632,27 +618,27 @@ export const submitPurchaseItemInward = async (req, res) => {
     try {
         const id = Number(req.params.id);
         const user = req.user;
-        const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-        const name = user?.employeeName || user?.name;
-        const { vehicleSrNo, mfgDate, keyNo, batteryMake, batteryNo, first1TyerNo, first2TyerNo, second1TyerNo, second2TyerNo, location, grnNumber, grnDate, grnRecordDate, } = req.body;
+        const { role, name, createdById } = getCreatorInfo(user);
+        const { vehicleSrNo, mfgDate, keyNo, batteryMake, batteryNo, tyreMake, first1TyerNo, first2TyerNo, second1TyerNo, second2TyerNo, location, grnNumber, grnDate, grnRecordDate, } = req.body;
         const item = await prisma.purchaseItem.update({
             where: { id },
             data: {
                 vehicleSrNo,
-                mfgDate: mfgDate ? new Date(mfgDate) : null,
+                mfgDate: parseDate(mfgDate),
                 keyNo,
                 batteryMake,
                 batteryNo,
+                tyreMake,
                 first1TyerNo,
                 first2TyerNo,
                 second1TyerNo,
                 second2TyerNo,
                 location,
                 grnNumber,
-                grnDate: grnDate ? new Date(grnDate) : null,
-                grnRecordDate: grnRecordDate ? new Date(grnRecordDate) : null,
+                grnDate: parseDate(grnDate),
+                grnRecordDate: parseDate(grnRecordDate),
                 status: "Inward",
-                createdById: Number(user.id),
+                createdById,
                 createdBy: name,
                 createdType: role,
             },
@@ -690,13 +676,14 @@ export const getVehicleSerialNo = async (req, res) => {
 export const saveTransport = async (req, res) => {
     try {
         const id = Number(req.params.id);
-        const { transporterName, mobileNumber, vehicleNumber } = req.body;
+        const { transporterName, mobileNumber, vehicleNumber, driverName, } = req.body;
         const purchase = await prisma.purchase.update({
             where: { id },
             data: {
                 transporterName,
                 mobileNumber,
                 vehicleNumber,
+                driverName,
             },
         });
         return res.json({
@@ -723,6 +710,7 @@ export const getTransport = async (req, res) => {
                 transporterName: true,
                 mobileNumber: true,
                 vehicleNumber: true,
+                driverName: true,
             },
         });
         return res.json({
@@ -807,7 +795,7 @@ export const getTractorInventory = async (req, res) => {
                 inWardTime: item.updatedAt,
                 purchasePriceNoGST: tractor?.purchasePriceNoGST ?? 0,
                 purchasePriceTaxable: tractor?.purchasePriceTaxable ?? 0,
-                ageDay, // <-- Add this
+                ageDay,
             };
         }));
         return res.json({
@@ -837,7 +825,7 @@ export const getModelWiseInventoryAnalysis = async (req, res) => {
         const purchases = await prisma.purchase.findMany({
             where: {
                 status: "VERIFY",
-                ...(Object.keys(dateFilter).length > 0 && { purchaseDate: dateFilter }), // ✅ createdAt → purchaseDate
+                ...(Object.keys(dateFilter).length > 0 && { purchaseDate: dateFilter }),
             },
             include: { items: true },
         });
@@ -913,14 +901,14 @@ export const getInventoryDetails = async (req, res) => {
         const purchases = await prisma.purchase.findMany({
             where: {
                 status: "VERIFY",
-                ...(Object.keys(dateFilter).length > 0 && { purchaseDate: dateFilter }), // ✅ createdAt → purchaseDate
+                ...(Object.keys(dateFilter).length > 0 && { purchaseDate: dateFilter }),
             },
             include: { items: true },
             orderBy: { id: "asc" },
         });
         const leads = await prisma.lead.findMany({
             where: {
-                ...(Object.keys(dateFilter).length > 0 && { createdAt: dateFilter }), // Lead ke liye createdAt theek hai
+                ...(Object.keys(dateFilter).length > 0 && { createdAt: dateFilter }),
             },
             include: {
                 model: { select: { modelName: true } },

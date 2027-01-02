@@ -4,6 +4,21 @@ import { generateQuotationNo } from "../utils/generateQuotationNo.js";
 import { generateCashReceiptVoucher } from "../utils/generateCashReceiptVoucher.js";
 import { generateBankReceiptVoucher } from "../utils/generateBankReceiptVoucher.js";
 import { getFileUrl } from "../utils/getFileUrl.js";
+const getRtoChargeByType = (variant, customerType) => {
+    switch (customerType) {
+        case "Agriculture":
+            return Number(variant.rtoChargeAgriculture) || 0;
+        case "Commercial":
+            return Number(variant.rtoChargeCommercial) || 0;
+        case "AgricultureFamily":
+            return Number(variant.rtoChargeAgricultureFamily) || 0;
+        default:
+            // purane leads / type set nahi: legacy value
+            return (Number(variant.rtoChargeAgricultureFamily) ||
+                Number(variant.rtoCharge) ||
+                0);
+    }
+};
 export const createLead = async (req, res) => {
     try {
         const user = req.user;
@@ -66,9 +81,7 @@ export const createLead = async (req, res) => {
                 const insuranceTaxable = Number(showroomVariant.insurance) || 0;
                 const insuranceTaxPercent = Number(showroomVariant.insuranceTaxPercent) || 0;
                 const insuranceAmount = insuranceTaxable + (insuranceTaxable * insuranceTaxPercent) / 100;
-                const rtoTaxable = Number(showroomVariant.rtoCharge) || 0;
-                const rtoTaxPercent = Number(showroomVariant.rtoTaxPercent) || 0;
-                const rtoAmount = rtoTaxable + (rtoTaxable * rtoTaxPercent) / 100;
+                const rtoAmount = getRtoChargeByType(showroomVariant, req.body.customerType);
                 initialQuotationGrandTotal =
                     exShowroomAmount + insuranceAmount + rtoAmount;
             }
@@ -136,6 +149,7 @@ export const createLead = async (req, res) => {
                 ? new Date(req.body.expectedDeliveryDate)
                 : null,
             bookingDate: req.body.bookingDate ? new Date(req.body.bookingDate) : null,
+            customerType: req.body.customerType || null,
             followUpDate: req.body.followUpDate
                 ? new Date(req.body.followUpDate)
                 : null,
@@ -196,7 +210,6 @@ export const createLead = async (req, res) => {
         delete data.showroomVariant;
         delete data.exWarranty23;
         delete data.exWarranty28;
-        console.log(data);
         const quotationNo = await generateQuotationNo();
         data.quotationNo = quotationNo;
         const lead = await prisma.lead.create({
@@ -394,6 +407,139 @@ export const getLeads = async (req, res) => {
         });
     }
 };
+// Add this function anywhere in leadController.ts (e.g. after getLeadsForCashReceipt)
+export const getLeadPayments = async (req, res) => {
+    try {
+        const leadId = Number(req.params.id);
+        if (!leadId || Number.isNaN(leadId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid lead ID",
+            });
+        }
+        const lead = await prisma.lead.findUnique({
+            where: { id: leadId },
+            select: {
+                id: true,
+                quotationGrandTotal: true,
+                order: {
+                    select: { invoiceAmount: true },
+                },
+                quotationHistories: {
+                    orderBy: { revisionNo: "desc" },
+                    take: 1,
+                    select: { grandTotal: true },
+                },
+            },
+        });
+        if (!lead) {
+            return res.status(404).json({
+                success: false,
+                message: "Lead not found",
+            });
+        }
+        // ==========================================
+        // CASH + BANK RECEIPTS
+        // ==========================================
+        const cashReceipts = await prisma.cashReceipt.findMany({
+            where: { leadId },
+            orderBy: { date: "desc" },
+            select: {
+                id: true,
+                voucherNo: true,
+                date: true,
+                amount: true,
+                narration: true,
+                createdBy: true,
+                createdType: true,
+            },
+        });
+        const bankReceipts = await prisma.bankReceipt.findMany({
+            where: { leadId },
+            orderBy: { date: "desc" },
+            select: {
+                id: true,
+                voucherNo: true,
+                date: true,
+                amount: true,
+                paymentType: true,
+                chequeNo: true,
+                narration: true,
+                createdBy: true,
+                createdType: true,
+            },
+        });
+        // ==========================================
+        // NORMALIZE INTO ONE LIST (payment mode included)
+        // ==========================================
+        // ==========================================
+        // NORMALIZE INTO ONE LIST (payment mode + createdAt included)
+        // ==========================================
+        let combined = [
+            ...cashReceipts.map((r) => ({
+                id: `cash-${r.id}`,
+                voucherNo: r.voucherNo,
+                createdAt: r.date,
+                paidAmount: Number(r.amount) || 0,
+                paymentMode: "Cash",
+                narration: r.narration || "",
+                createdBy: r.createdBy || "-",
+                createdType: r.createdType || "-",
+            })),
+            ...bankReceipts.map((r) => ({
+                id: `bank-${r.id}`,
+                voucherNo: r.voucherNo,
+                createdAt: r.date,
+                paidAmount: Number(r.amount) || 0,
+                paymentMode: r.paymentType || "Bank Transfer",
+                narration: r.narration || "",
+                createdBy: r.createdBy || "-",
+                createdType: r.createdType || "-",
+            })),
+        ];
+        // Oldest first, taaki running balance sahi order mein calculate ho
+        combined = combined.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+        const invoiceAmount = lead.order
+            ? Number(lead.order.invoiceAmount || 0)
+            : Number(lead.quotationHistories?.[0]?.grandTotal ??
+                lead.quotationGrandTotal ??
+                0);
+        // ==========================================
+        // RUNNING pendingAmount PER ENTRY
+        // (har payment ke baad kitna baaki bacha)
+        // ==========================================
+        let runningPaid = 0;
+        const paymentsWithPending = combined.map((p) => {
+            runningPaid += p.paidAmount;
+            return {
+                ...p,
+                pendingAmount: Math.max(invoiceAmount - runningPaid, 0),
+            };
+        });
+        // Latest payment sabse upar dikhana hai (drawer mein newest-first)
+        const payments = [...paymentsWithPending].reverse();
+        const totalPaid = runningPaid;
+        const pendingAmount = Math.max(invoiceAmount - totalPaid, 0);
+        return res.status(200).json({
+            success: true,
+            data: {
+                leadId,
+                invoiceAmount,
+                totalPaid,
+                pendingAmount,
+                payments,
+            },
+        });
+    }
+    catch (error) {
+        console.error("GET LEAD PAYMENTS ERROR:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch lead payments",
+            error: error instanceof Error ? error.message : "Unknown error",
+        });
+    }
+};
 export const getLeadById = async (req, res) => {
     try {
         const id = Number(req.params.id);
@@ -531,10 +677,8 @@ export const generateOrderBillPdf = async (req, res) => {
         const insuranceTaxAmount = (insuranceTaxable * insuranceTaxPercent) / 100;
         const insuranceTotal = insuranceTaxable + insuranceTaxAmount;
         // RTO
-        const rtoTaxable = Number(lead.showroomVariant?.rtoCharge) || 0;
-        const rtoTaxPercent = Number(lead.showroomVariant?.rtoTaxPercent) || 0;
-        const rtoTaxAmount = (rtoTaxable * rtoTaxPercent) / 100;
-        const rtoTotal = rtoTaxable + rtoTaxAmount;
+        // RTO (customer type wise, final amount)
+        const rtoTotal = getRtoChargeByType(lead.showroomVariant, lead.customerType);
         // ACCESSORIES
         // ACCESSORIES
         // ====================================
@@ -674,21 +818,19 @@ export const generateOrderBillPdf = async (req, res) => {
           /* Company Header - Red Theme */
 .header-section {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  align-items: stretch;
   border: 1px solid #000;
-  padding: 5px;
   margin-bottom: 5px;
 }
 
-.company-left {
-  width: 75%;
-}
-
-.company-right {
-  width: 20%;
-  text-align: center;
-   margin-top: 10px;
+/* Logo: left side */
+.company-logo-box {
+  width: 22%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-right: 1px solid #000;   /* logo ke baad border */
 }
 
 .company-logo {
@@ -697,30 +839,52 @@ export const generateOrderBillPdf = async (req, res) => {
   object-fit: contain;
 }
 
+/* Details: border ke baad */
+.company-info {
+  flex: 1;
+  padding: 6px 10px;
+}
+
 .company-name {
   font-size: 14px;
   font-weight: bold;
+  color: #003399;       
 }
-
+.company-label {
+  font-weight: bold;
+  color: #003399;         
+}
 .company-details {
   font-size: 11px;
   line-height: 1.2;
   margin: 0;
 }
-          
+      .company-columns {
+  display: flex;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.company-col {
+  flex: 1;
+}
+
+.company-col-left {
+  flex: 1.4;     /* address lamba hota hai, isliye thoda wide */
+}    
           /* Title - Red Underline */
-          .title {
-            text-align: center;
-            font-size: 16pt;
-            font-weight: bold;
-            text-decoration: underline;
-            text-underline-offset: 3px;
-            text-decoration-color: #cc0000;
-            margin: 12px 0 18px 0;
-            letter-spacing: 1px;
-            color: #000000;
-            font-family: 'Times New Roman', serif;
-          }
+      .title {
+  text-align: center;
+  font-size: 16pt;
+  font-weight: bold;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #cc0000;
+  margin: 10px 0 8px 0;     /* changed */
+  letter-spacing: 1px;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif; 
+}
           
           /* Section Titles */
           .section-title {
@@ -991,7 +1155,7 @@ export const generateOrderBillPdf = async (req, res) => {
           
           @media print {
             body { padding: 20px 30px; }
-            .company-name { color: #cc0000; }
+            .company-name { color: #003399; }
             .table-total .amount { color: #cc0000; }
             .amount-in-words { border-color: #cc0000; background: #fff5f5; }
           }
@@ -999,43 +1163,55 @@ export const generateOrderBillPdf = async (req, res) => {
       </head>
       <body>
         <!-- Company Header -->
-        <div class="title">QUOTATION / PROGRAMA INVOICE</div>
+                <!-- Company Header: logo | border | details -->
         <div class="header-section">
 
-  <div class="company-left">
-    <div class="company-name">
-      ${company?.companyName || ""}
-    </div>
+          <div class="company-logo-box">
+            ${logoUrl ? `<img src="${logoUrl}" class="company-logo" />` : ""}
+          </div>
 
-    <div class="company-details">
-      ${company?.addressLine1 || ""}
-      ${company?.addressLine2 || ""}
-    </div>
+                          <div class="company-info">
+            <div class="company-name">
+              ${company?.companyName || ""}
+            </div>
 
-    <div class="company-details">
-      ${company?.city || ""}, ${company?.state || ""}
-      - ${company?.pincode || ""}
-    </div>
+            <div class="company-columns">
 
-    <div class="company-details">
-      Mob: ${company?.mobileNumber || ""}
-    </div>
+              <!-- Left: Address + Mobile -->
+              <div class="company-col company-col-left">
+                <div class="company-details">
+                  <span class="company-label">Address:</span>
+                  ${company?.addressLine1 || ""}
+                  ${company?.city || ""}, ${company?.state || ""}
+                  - ${company?.pincode || ""}
+                </div>
 
-    <div class="company-details">
-      Email: ${company?.email || ""}
-    </div>
+                <div class="company-details">
+                  <span class="company-label">Mobile:</span>
+                  ${company?.mobileNumber || ""}
+                </div>
+              </div>
 
-    <div class="company-details">
-      GST: ${company?.gstNumber || ""}
-    </div>
-  </div>
+              <!-- Right: Email + GST -->
+              <div class="company-col">
+                <div class="company-details">
+                  <span class="company-label">Email:</span>
+                  ${company?.email || ""}
+                </div>
 
- <div class="company-right">
-  ${logoUrl ? `<img src="${logoUrl}" class="company-logo" />` : ""}
-</div>
+                <div class="company-details">
+                  <span class="company-label">GST:</span>
+                  ${company?.gstNumber || ""}
+                </div>
+              </div>
 
-</div>
+            </div>
+          </div>
+
         </div>
+
+        <!-- Title (company section ke neeche) -->
+        <div class="title">QUOTATION / PROGRAMA INVOICE</div>
 
         <!-- Title -->
        
@@ -1280,7 +1456,7 @@ export const generateOrderBillPdf = async (req, res) => {
 export const updateQuotation = async (req, res) => {
     try {
         const leadId = Number(req.params.id);
-        const { modelId, showroomVariantId, colourId, selectedAccessories = [], } = req.body;
+        const { modelId, showroomVariantId, colourId, customerType, selectedAccessories = [], } = req.body;
         if (!leadId || !modelId || !showroomVariantId || !colourId) {
             res.status(400).json({
                 success: false,
@@ -1301,6 +1477,7 @@ export const updateQuotation = async (req, res) => {
                 quotationRevision: true,
                 branchId: true,
                 teamLeadId: true,
+                customerType: true,
             },
         });
         if (!existingLead) {
@@ -1379,9 +1556,12 @@ export const updateQuotation = async (req, res) => {
         // =========================
         // RTO WITH TAX
         // =========================
-        const rtoTaxable = Number(selectedShowroomVariant.rtoCharge) || 0;
-        const rtoTaxPercent = Number(selectedShowroomVariant.rtoTaxPercent) || 0;
-        const rtoAmount = rtoTaxable + (rtoTaxable * rtoTaxPercent) / 100;
+        // =========================
+        // RTO (customer type wise, final amount)
+        // =========================
+        // Frontend se naya type aaya to wo, warna lead ka purana type
+        const finalCustomerType = customerType || existingLead.customerType;
+        const rtoAmount = getRtoChargeByType(selectedShowroomVariant, finalCustomerType);
         // =========================
         // ONLY TOGGLE-ON ACCESSORIES
         // =========================
@@ -1403,6 +1583,7 @@ export const updateQuotation = async (req, res) => {
                     modelId: Number(modelId),
                     showroomVariantId: Number(showroomVariantId),
                     colourId: Number(colourId),
+                    customerType: finalCustomerType,
                     quotationRevision: nextRevision,
                 },
                 include: {
@@ -1847,6 +2028,63 @@ export const getBookingBalance = async (req, res) => {
         });
     }
 };
+// export const getLeadsForCashReceipt = async (req: Request, res: Response) => {
+//   try {
+//     const user = (req as any).user;
+//     const whereClause: any = {};
+//     if (user?.role?.toUpperCase() === "BRANCH") {
+//       whereClause.branchId = Number(user.branchId);
+//     }
+//     if (user?.role?.toUpperCase() === "SALES EXECUTIVE") {
+//       whereClause.executiveId = Number(user.id);
+//     }
+//     const leads = await prisma.lead.findMany({
+//       where: whereClause,
+//       include: {
+//         customer: true,
+//         cashReceipts: { select: { amount: true } },
+//         bankReceipts: { select: { amount: true } },
+//         quotationHistories: {
+//           orderBy: { revisionNo: "desc" },
+//           take: 1,
+//           select: { grandTotal: true },
+//         },
+//         order: {
+//           select: { invoiceAmount: true },
+//         },
+//       },
+//       orderBy: { createdAt: "desc" },
+//     });
+//     // ==========================================
+//     // SIRF WOH LEADS JINME ABHI PAYMENT PENDING HAI
+//     // invoiceAmount - receivedAmount > 0
+//     // ==========================================
+//     const pendingLeads = leads.filter((lead) => {
+//       const invoiceAmount = lead.order
+//         ? Number(lead.order.invoiceAmount || 0)
+//         : Number(
+//             lead.quotationHistories?.[0]?.grandTotal ??
+//               lead.quotationGrandTotal ??
+//               0,
+//           );
+//       const receivedAmount =
+//         lead.cashReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0) +
+//         lead.bankReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+//       const pendingAmount = invoiceAmount - receivedAmount;
+//       return pendingAmount > 0;
+//     });
+//     return res.json({
+//       success: true,
+//       data: pendingLeads,
+//     });
+//   } catch (error) {
+//     console.error("GET LEADS FOR CASH RECEIPT ERROR:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch leads",
+//     });
+//   }
+// };
 export const getLeadsForCashReceipt = async (req, res) => {
     try {
         const user = req.user;
@@ -1877,8 +2115,10 @@ export const getLeadsForCashReceipt = async (req, res) => {
         // ==========================================
         // SIRF WOH LEADS JINME ABHI PAYMENT PENDING HAI
         // invoiceAmount - receivedAmount > 0
+        // pendingAmount response me bhi bhejte hain (dropdown me dikhane ke liye)
         // ==========================================
-        const pendingLeads = leads.filter((lead) => {
+        const pendingLeads = leads
+            .map((lead) => {
             const invoiceAmount = lead.order
                 ? Number(lead.order.invoiceAmount || 0)
                 : Number(lead.quotationHistories?.[0]?.grandTotal ??
@@ -1886,9 +2126,14 @@ export const getLeadsForCashReceipt = async (req, res) => {
                     0);
             const receivedAmount = lead.cashReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0) +
                 lead.bankReceipts.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-            const pendingAmount = invoiceAmount - receivedAmount;
-            return pendingAmount > 0;
-        });
+            return {
+                ...lead,
+                invoiceAmount,
+                receivedAmount,
+                pendingAmount: Math.max(invoiceAmount - receivedAmount, 0),
+            };
+        })
+            .filter((lead) => lead.pendingAmount > 0);
         return res.json({
             success: true,
             data: pendingLeads,

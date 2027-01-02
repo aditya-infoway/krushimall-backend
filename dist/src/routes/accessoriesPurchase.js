@@ -1,5 +1,5 @@
 import express from "express";
-import { createAccessoriesPurchase, getAccessoriesPurchases, getAccessoriesPurchaseById, verifyAccessoriesPurchase, deleteAccessoriesPurchase, getAccessoriesPurchaseBillNo, updateAccessoriesPurchase, updateAccessoriesPurchaseItemStatus, getAccessoriesInventory, getAccessoryPurchaseHistory } from "../controllers/accessoriesPurchase.js";
+import { createAccessoriesPurchase, getAccessoriesPurchases, getAccessoriesPurchaseById, verifyAccessoriesPurchase, deleteAccessoriesPurchase, getAccessoriesPurchaseBillNo, updateAccessoriesPurchase, updateAccessoriesPurchaseItemStatus, getAccessoriesInventory, getAccessoryPurchaseHistory, getPendingAccessoriesPurchasesForCashPayment } from "../controllers/accessoriesPurchase.js";
 import { verifyToken } from "../middleware/middleware.js";
 const router = express.Router();
 // Generate Bill No
@@ -8,6 +8,7 @@ router.get("/generate-bill-no", getAccessoriesPurchaseBillNo);
 router.post("/", verifyToken, createAccessoriesPurchase);
 router.get("/accessories-inventory", verifyToken, getAccessoriesInventory);
 // Get all
+router.get("/pending", verifyToken, getPendingAccessoriesPurchasesForCashPayment);
 router.get("/", verifyToken, getAccessoriesPurchases);
 router.get("/history/:accessoryId", verifyToken, getAccessoryPurchaseHistory);
 // Verify

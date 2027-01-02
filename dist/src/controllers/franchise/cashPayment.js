@@ -14,6 +14,7 @@ const PURCHASE_TYPE_CONFIG = {
     battery: { type: "BPCP", field: "batteryPurchaseId" },
     tyre: { type: "TYCP", field: "tyrePurchaseId" },
     implement: { type: "IPCP", field: "implementPurchaseId" },
+    irrigation: { type: "IRCP", field: "irrigationPurchaseId" },
 };
 const getPurchasePending = async (purchaseType, id, franchiseId) => {
     const include = { cashPayments: true, bankPayments: true };
@@ -33,6 +34,12 @@ const getPurchasePending = async (purchaseType, id, franchiseId) => {
             break;
         case "implement":
             purchase = await prisma.implementPurchase.findFirst({
+                where: { id, franchiseId },
+                include,
+            });
+            break;
+        case "irrigation":
+            purchase = await prisma.irrigationPurchase.findFirst({
                 where: { id, franchiseId },
                 include,
             });
@@ -59,6 +66,7 @@ export const getCashPayments = async (req, res) => {
                 batteryPurchase: { select: { id: true, billNo: true } },
                 tyrePurchase: { select: { id: true, billNo: true } },
                 implementPurchase: { select: { id: true, billNo: true } },
+                irrigationPurchase: { select: { id: true, billNo: true } },
             },
         });
         res.json(payments);
@@ -82,6 +90,7 @@ export const getCashPaymentById = async (req, res) => {
                 batteryPurchase: true,
                 tyrePurchase: true,
                 implementPurchase: true,
+                irrigationPurchase: true,
             },
         });
         if (!payment)
@@ -115,6 +124,7 @@ export const createCashPayment = async (req, res) => {
             batteryPurchaseId: null,
             tyrePurchaseId: null,
             implementPurchaseId: null,
+            irrigationPurchaseId: null,
         };
         let paymentType = "CP";
         if (purchaseId) {
@@ -131,6 +141,15 @@ export const createCashPayment = async (req, res) => {
             if (paymentAmount > pending) {
                 removeProofFile(paymentProof);
                 return sendError(res, 400, `Amount cannot exceed pending amount ₹${pending.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`);
+            }
+            const bill = await prisma[`${purchaseType}Purchase`].findFirst({
+                where: { id: Number(purchaseId), franchiseId },
+                select: { accountId: true, terms: true },
+            });
+            if (bill?.accountId !== Number(oppAccountId) ||
+                bill?.terms?.toLowerCase() !== "credit") {
+                removeProofFile(paymentProof);
+                return sendError(res, 400, "This is not a credit bill of the selected party");
             }
             paymentType = config.type;
             purchaseLinks[config.field] = Number(purchaseId);
@@ -189,9 +208,20 @@ export const createCashPayment = async (req, res) => {
                 where: { id: Number(cashAccountId) },
                 data: { closingBalance: { decrement: paymentAmount } },
             });
+            // 👇 yahan se naya code (purane increment wale update ki jagah)
+            const opp = await tx.account.findUniqueOrThrow({
+                where: { id: Number(oppAccountId) },
+                select: { closingBalance: true, drCr: true },
+            });
+            // Dr = plus, Cr = minus
+            const balance = (opp.drCr === "Cr" ? -1 : 1) * Number(opp.closingBalance || 0) +
+                paymentAmount;
             await tx.account.update({
                 where: { id: Number(oppAccountId) },
-                data: { closingBalance: { increment: paymentAmount } },
+                data: {
+                    closingBalance: Math.abs(balance),
+                    drCr: balance < 0 ? "Cr" : "Dr",
+                },
             });
             return created;
         });

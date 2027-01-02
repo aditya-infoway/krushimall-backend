@@ -1,6 +1,3 @@
-// import { Request, Response } from "express";
-// import prisma from "../lib/prisma.js";
-// import jwt from "jsonwebtoken";
 import prisma from "../lib/prisma.js";
 import jwt from "jsonwebtoken";
 export const login = async (req, res) => {
@@ -19,21 +16,21 @@ export const login = async (req, res) => {
                 message: "Invalid password",
             });
         }
-        const expiresIn = platform === "app" ? "365d" : "8h";
+        // Web: 7 din, App: 365 din (8h se zyada comfortable)
+        const expiresIn = platform === "app" ? "365d" : "7d";
         const token = jwt.sign({
             id: admin.id,
             email: admin.email,
             name: admin.name,
             role: admin.role,
         }, process.env.JWT_SECRET, { expiresIn });
-        // CHANGED: naya token DB me save — purana session apne aap invalid ho jayega
-        await prisma.admin.update({
-            where: { id: admin.id },
-            data: { activeToken: token },
-        });
+        // activeToken save karna hata diya: ab multiple devices/browsers
+        // se same admin ek saath login reh sakta hai
+        // password response mein mat bhejo
+        const { password: _pw, ...safeAdmin } = admin;
         return res.json({
             token,
-            user: admin,
+            user: safeAdmin,
         });
     }
     catch (error) {

@@ -1,11 +1,59 @@
 import prisma from "../lib/prisma.js";
 import { generateBankPaymentVoucher } from "../utils/generateBankPaymentVoucher.js";
 import ExcelJS from "exceljs";
+import fs from "fs";
+import path from "path";
+const getProofPath = (file) => file ? `/uploads/${file.filename}` : null;
+const removeProofFile = (filePath) => {
+    if (!filePath)
+        return;
+    const fullPath = path.join(process.cwd(), filePath.replace(/^\//, ""));
+    fs.unlink(fullPath, () => { });
+};
+const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
+const PURCHASE_TYPE_CONFIG = {
+    tractor: { type: "TPBP", field: "purchaseId" },
+    accessories: { type: "APBP", field: "accessoriesPurchaseId" },
+    sparepart: { type: "SPBP", field: "sparePartsPurchaseId" },
+    implement: { type: "IPBP", field: "implementPurchaseId" },
+};
+const getPurchasePending = async (purchaseType, id) => {
+    const include = { cashPayments: true, bankPayments: true };
+    let purchase = null;
+    switch (purchaseType) {
+        case "tractor":
+            purchase = await prisma.purchase.findUnique({ where: { id }, include });
+            break;
+        case "accessories":
+            purchase = await prisma.accessoriesPurchase.findUnique({
+                where: { id },
+                include,
+            });
+            break;
+        case "sparepart":
+            purchase = await prisma.sparePartsPurchase.findUnique({
+                where: { id },
+                include,
+            });
+            break;
+        case "implement":
+            purchase = await prisma.implementPurchase.findUnique({
+                where: { id },
+                include,
+            });
+            break;
+    }
+    if (!purchase)
+        return null;
+    const paid = purchase.cashPayments.reduce((s, i) => s + Number(i.amount || 0), 0) +
+        purchase.bankPayments.reduce((s, i) => s + Number(i.amount || 0), 0);
+    return Math.max(Number(purchase.grandTotal || 0) - paid, 0);
+};
 export const getBankPayments = async (req, res) => {
     try {
         const user = req.user;
         const role = user?.role?.toUpperCase();
-        const whereClause = {};
+        const whereClause = { franchiseId: null };
         if (role === "BRANCH") {
             whereClause.branchId = Number(user.branchId);
         }
@@ -35,6 +83,9 @@ export const getBankPayments = async (req, res) => {
                         billNo: true,
                     },
                 },
+                accessoriesPurchase: { select: { id: true, billNo: true } },
+                sparePartsPurchase: { select: { id: true, billNo: true } },
+                implementPurchase: { select: { id: true, billNo: true } },
                 employee: {
                     select: {
                         id: true,
@@ -56,7 +107,7 @@ export const getBankPaymentById = async (req, res) => {
     try {
         const user = req.user;
         const role = user?.role?.toUpperCase();
-        const whereClause = { id: Number(req.params.id) };
+        const whereClause = { id: Number(req.params.id), franchiseId: null };
         if (role === "BRANCH") {
             whereClause.branchId = Number(user.branchId);
         }
@@ -66,6 +117,9 @@ export const getBankPaymentById = async (req, res) => {
                 bankAccount: true,
                 oppAccount: true,
                 purchase: true,
+                accessoriesPurchase: true,
+                sparePartsPurchase: true,
+                implementPurchase: true,
                 employee: {
                     select: {
                         id: true,
@@ -89,17 +143,89 @@ export const getBankPaymentById = async (req, res) => {
     }
 };
 export const createBankPayment = async (req, res) => {
+    const paymentProof = getProofPath(req.file);
     try {
-        const { companyId, financialYearId, date, bankAccountId, oppAccountId, purchaseId, amount, narration, paymentMode, chequeNo, chequeDate, clearDate, } = req.body;
+        const { companyId, financialYearId, date, bankAccountId, oppAccountId, purchaseType, purchaseId, amount, narration, paymentMode, chequeNo, chequeDate, clearDate, } = req.body;
         const user = req.user;
         const role = user?.role?.toUpperCase();
         const name = user?.employeeName || user?.name;
+        const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role.replace(/\s+/g, "_"));
         if (role === "BRANCH" && !user?.branchId) {
+            removeProofFile(paymentProof);
             return res.status(400).json({
                 success: false,
                 message: "Branch ID missing from token — cannot create bank payment",
             });
         }
+        // ---------- Amount / account validation ----------
+        const paymentAmount = Number(amount || 0);
+        if (paymentAmount <= 0) {
+            removeProofFile(paymentProof);
+            return res
+                .status(400)
+                .json({ message: "Amount must be greater than zero" });
+        }
+        if (Number(bankAccountId) === Number(oppAccountId)) {
+            removeProofFile(paymentProof);
+            return res.status(400).json({
+                message: "Bank Account and Opp. Account cannot be the same",
+            });
+        }
+        // ---------- Purchase type mapping ----------
+        let paymentType = "BP";
+        const purchaseLinks = {
+            purchaseId: null,
+            accessoriesPurchaseId: null,
+            sparePartsPurchaseId: null,
+            implementPurchaseId: null,
+        };
+        if (purchaseId) {
+            const config = PURCHASE_TYPE_CONFIG[purchaseType];
+            if (!config) {
+                removeProofFile(paymentProof);
+                return res.status(400).json({ message: "Invalid purchase type" });
+            }
+            const pending = await getPurchasePending(purchaseType, Number(purchaseId));
+            if (pending === null) {
+                removeProofFile(paymentProof);
+                return res.status(404).json({ message: "Purchase bill not found" });
+            }
+            if (paymentAmount > pending) {
+                removeProofFile(paymentProof);
+                return res.status(400).json({
+                    message: `Amount cannot exceed pending amount ₹${pending.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
+                });
+            }
+            paymentType = config.type;
+            purchaseLinks[config.field] = Number(purchaseId);
+        }
+        // ---------- Bank account balance check ----------
+        const bankAccount = await prisma.account.findUnique({
+            where: { id: Number(bankAccountId) },
+            select: {
+                id: true,
+                accountName: true,
+                closingBalance: true,
+                drCr: true,
+            },
+        });
+        if (!bankAccount) {
+            removeProofFile(paymentProof);
+            return res
+                .status(404)
+                .json({ message: "Selected bank account was not found" });
+        }
+        const availableBalance = bankAccount.drCr === "Dr" ? Number(bankAccount.closingBalance || 0) : 0;
+        if (availableBalance < paymentAmount) {
+            removeProofFile(paymentProof);
+            return res.status(400).json({
+                message: `Insufficient balance in ${bankAccount.accountName}. Available balance: ₹${availableBalance.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, Payment amount: ₹${paymentAmount.toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                })}`,
+            });
+        }
+        // ---------- Save ----------
         const voucherNo = await generateBankPaymentVoucher(Number(companyId), Number(financialYearId));
         const payment = await prisma.$transaction(async (tx) => {
             const data = await tx.bankPayment.create({
@@ -107,18 +233,19 @@ export const createBankPayment = async (req, res) => {
                     companyId: Number(companyId),
                     financialYearId: Number(financialYearId),
                     voucherNo,
-                    type: "BP",
+                    type: paymentType,
                     date: new Date(date),
                     bankAccountId: Number(bankAccountId),
                     oppAccountId: Number(oppAccountId),
-                    purchaseId: purchaseId ? Number(purchaseId) : null,
-                    amount: Number(amount),
+                    ...purchaseLinks,
+                    amount: paymentAmount,
                     narration,
+                    paymentProof,
                     paymentMode,
                     chequeNo,
                     chequeDate: chequeDate ? new Date(chequeDate) : null,
                     clearDate: clearDate ? new Date(clearDate) : null,
-                    createdById: Number(user.id),
+                    createdById: isEmployee ? Number(user.id) : null,
                     createdBy: name,
                     createdType: role,
                     branchId: user?.branchId ? Number(user.branchId) : null,
@@ -126,11 +253,11 @@ export const createBankPayment = async (req, res) => {
             });
             await tx.account.update({
                 where: { id: Number(bankAccountId) },
-                data: { closingBalance: { decrement: Number(amount) } },
+                data: { closingBalance: { decrement: paymentAmount } },
             });
             await tx.account.update({
                 where: { id: Number(oppAccountId) },
-                data: { closingBalance: { increment: Number(amount) } },
+                data: { closingBalance: { increment: paymentAmount } },
             });
             return data;
         });
@@ -138,6 +265,7 @@ export const createBankPayment = async (req, res) => {
     }
     catch (err) {
         console.log(err);
+        removeProofFile(paymentProof);
         res.status(500).json({
             message: "Unable to create Bank Payment",
         });
@@ -203,6 +331,7 @@ export const deleteBankPayment = async (req, res) => {
 export const exportBankPaymentExcel = async (req, res) => {
     try {
         const data = await prisma.bankPayment.findMany({
+            where: { franchiseId: null },
             orderBy: {
                 id: "desc",
             },
@@ -248,9 +377,7 @@ export const exportBankPaymentExcel = async (req, res) => {
         data.forEach((item, index) => {
             worksheet.addRow({
                 sr: index + 1,
-                date: item.date
-                    ? new Date(item.date).toLocaleDateString("en-GB")
-                    : "",
+                date: item.date ? new Date(item.date).toLocaleDateString("en-GB") : "",
                 voucherNo: item.voucherNo,
                 type: item.type,
                 bankAccount: item.bankAccount?.accountName || "",

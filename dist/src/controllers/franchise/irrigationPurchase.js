@@ -208,7 +208,7 @@ export const createIrrigationPurchase = async (req, res) => {
                     companyId: Number(companyId),
                     financialYearId: Number(financialYearId),
                     voucherNo,
-                    type: "BPCP",
+                    type: "IRCP", // was "BPCP"
                     date: purchase.purchaseDate ?? new Date(),
                     cashAccountId: Number(cashAccountId),
                     oppAccountId: Number(accountId),
@@ -229,7 +229,7 @@ export const createIrrigationPurchase = async (req, res) => {
                     companyId: Number(companyId),
                     financialYearId: Number(financialYearId),
                     voucherNo,
-                    type: "BPBP",
+                    type: "IRBP", // was "BPBP"
                     date: purchase.purchaseDate ?? new Date(),
                     bankAccountId: Number(bankAccountId),
                     oppAccountId: Number(accountId),
@@ -264,6 +264,7 @@ export const createIrrigationPurchase = async (req, res) => {
     }
 };
 // ================= UPDATE =================
+// ================= UPDATE =================
 export const updateIrrigationPurchase = async (req, res) => {
     try {
         const franchiseId = getFranchiseId(req);
@@ -276,13 +277,11 @@ export const updateIrrigationPurchase = async (req, res) => {
         if (!existing)
             return sendError(res, 404, "Irrigation purchase not found");
         const { accountId, purchaseDate, purchaseBillNo, purchaseLocation, dueDate, terms, narration, cashAccountId, bankAccountId, paymentMode, chequeNo, chequeDate, clearDate, bankNarration, freightCharge, insurance, otherCharge, roundAmount, totalQty, totalAmount, cgst, sgst, igst, grandTotal, items, } = req.body;
-        // Validate party account ownership
         const party = await prisma.account.findFirst({
             where: { id: Number(accountId), franchiseId },
         });
         if (!party)
             return sendError(res, 404, "Selected party account not found");
-        // Serial uniqueness check
         const seenSerials = new Set();
         for (const item of items || []) {
             if (item.serialNo) {
@@ -294,9 +293,38 @@ export const updateIrrigationPurchase = async (req, res) => {
                 seenSerials.add(s);
             }
         }
-        await prisma.irrigationPurchaseItem.deleteMany({
-            where: { purchaseId: id },
+        const oldItems = await prisma.irrigationPurchaseItem.findMany({
+            where: { purchaseId: id, status: "Inward" },
         });
+        const keyOf = (itemId, serialNo) => `${Number(itemId)}|${String(serialNo || "").trim()}`;
+        // Sold item cannot be removed or changed
+        const newKeys = new Set((items || []).map((i) => keyOf(i.irrigationItemId, i.serialNo)));
+        for (const old of oldItems) {
+            if (newKeys.has(keyOf(old.irrigationItemId, old.serialNo)))
+                continue;
+            const sold = await prisma.irrigationSaleItem.findFirst({
+                where: {
+                    franchiseId,
+                    irrigationItemId: Number(old.irrigationItemId),
+                    serialNo: old.serialNo || "",
+                },
+            });
+            if (sold)
+                return sendError(res, 400, `Serial ${old.serialNo} is already sold and cannot be removed or changed`);
+        }
+        const inwarded = new Map(oldItems.map((i) => [
+            keyOf(i.irrigationItemId, i.serialNo),
+            {
+                status: i.status,
+                location: i.location,
+                grnNumber: i.grnNumber,
+                grnDate: i.grnDate,
+                grnRecordDate: i.grnRecordDate,
+                createdById: i.createdById,
+                createdBy: i.createdBy,
+                createdType: i.createdType,
+            },
+        ]));
         const updated = await prisma.irrigationPurchase.update({
             where: { id },
             data: {
@@ -325,6 +353,7 @@ export const updateIrrigationPurchase = async (req, res) => {
                 igst: Number(igst || 0),
                 grandTotal: Number(grandTotal || 0),
                 items: {
+                    deleteMany: {},
                     create: items.map((item) => ({
                         irrigationItemId: item.irrigationItemId
                             ? Number(item.irrigationItemId)
@@ -351,6 +380,7 @@ export const updateIrrigationPurchase = async (req, res) => {
                         amount: Number(item.amount),
                         serialNo: item.serialNo ? String(item.serialNo).trim() : null,
                         franchiseId,
+                        ...inwarded.get(keyOf(item.irrigationItemId, item.serialNo)),
                     })),
                 },
             },
@@ -456,6 +486,7 @@ export const getIrrigationPurchaseById = async (req, res) => {
     }
 };
 // ================= DELETE =================
+// ================= DELETE =================
 export const deleteIrrigationPurchase = async (req, res) => {
     try {
         const franchiseId = getFranchiseId(req);
@@ -464,9 +495,21 @@ export const deleteIrrigationPurchase = async (req, res) => {
             return sendError(res, 400, "Invalid id");
         const existing = await prisma.irrigationPurchase.findFirst({
             where: { id, franchiseId },
+            include: { items: true },
         });
         if (!existing)
             return sendError(res, 404, "Irrigation purchase not found");
+        const sold = await prisma.irrigationSaleItem.findFirst({
+            where: {
+                franchiseId,
+                OR: existing.items.map((i) => ({
+                    irrigationItemId: Number(i.irrigationItemId),
+                    serialNo: i.serialNo || "",
+                })),
+            },
+        });
+        if (sold)
+            return sendError(res, 400, `Serial ${sold.serialNo} is already sold`);
         await prisma.irrigationPurchase.delete({ where: { id } });
         return res.json({
             success: true,
@@ -580,6 +623,7 @@ export const getIrrigationPurchaseTransport = async (req, res) => {
     }
 };
 // ================= IRRIGATION STOCK INVENTORY =================
+// ================= IRRIGATION STOCK INVENTORY =================
 export const getIrrigationStockInventory = async (req, res) => {
     try {
         const franchiseId = getFranchiseId(req);
@@ -598,8 +642,15 @@ export const getIrrigationStockInventory = async (req, res) => {
                 return;
             inwardMap.set(pi.irrigationItemId, (inwardMap.get(pi.irrigationItemId) || 0) + Number(pi.qty || 0));
         });
+        const soldItems = await prisma.irrigationSaleItem.groupBy({
+            by: ["irrigationItemId"],
+            where: { franchiseId },
+            _sum: { qty: true },
+        });
+        const soldMap = new Map(soldItems.map((s) => [s.irrigationItemId, Number(s._sum.qty || 0)]));
         const data = items.map((item) => {
             const inwardQty = inwardMap.get(item.id) || 0;
+            const outwardQty = soldMap.get(item.id) || 0;
             const opStock = Number(item.openingStock || 0);
             return {
                 id: item.id,
@@ -613,7 +664,8 @@ export const getIrrigationStockInventory = async (req, res) => {
                 mrp: Number(item.mrp || 0),
                 opStock,
                 inwardQty,
-                currentStock: opStock + inwardQty,
+                outwardQty,
+                currentStock: opStock + inwardQty - outwardQty,
                 unit: item.unit || "PCS",
                 brand: item.irrigationBrand?.brandName || "",
                 status: item.status,
@@ -626,6 +678,7 @@ export const getIrrigationStockInventory = async (req, res) => {
         return sendError(res, 500, "Failed to fetch irrigation stock inventory");
     }
 };
+// ================= IRRIGATION STOCK HISTORY =================
 // ================= IRRIGATION STOCK HISTORY =================
 export const getIrrigationStockHistory = async (req, res) => {
     try {
@@ -644,21 +697,15 @@ export const getIrrigationStockHistory = async (req, res) => {
             include: {
                 purchase: { include: { account: { select: { accountName: true } } } },
             },
-            orderBy: { updatedAt: "asc" },
+        });
+        const saleItems = await prisma.irrigationSaleItem.findMany({
+            where: { irrigationItemId: id, franchiseId },
+            include: { sale: true },
+        });
+        const parties = await prisma.account.findMany({
+            where: { franchiseId, id: { in: saleItems.map((s) => s.sale.accountId) } },
         });
         const history = [];
-        if (Number(item.openingStock || 0) > 0) {
-            history.push({
-                date: item.createdAt,
-                type: "OPENING STOCK",
-                partyName: "-",
-                reference: "-",
-                qtyIn: Number(item.openingStock),
-                qtyOut: 0,
-                billAmount: 0,
-                createdBy: "-",
-            });
-        }
         purchaseItems.forEach((pi) => {
             history.push({
                 date: pi.grnRecordDate || pi.grnDate || pi.updatedAt,
@@ -671,6 +718,31 @@ export const getIrrigationStockHistory = async (req, res) => {
                 createdBy: pi.createdBy || "-",
             });
         });
+        saleItems.forEach((si) => {
+            history.push({
+                date: si.sale.salesDate || si.sale.createdAt,
+                type: "SALES OUTWARD",
+                partyName: parties.find((p) => p.id === si.sale.accountId)?.accountName || "-",
+                reference: si.sale.salesBillNo,
+                qtyIn: 0,
+                qtyOut: Number(si.qty),
+                billAmount: Number(si.amount),
+                createdBy: si.sale.createdBy || "-",
+            });
+        });
+        history.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        if (Number(item.openingStock || 0) > 0) {
+            history.unshift({
+                date: item.createdAt,
+                type: "OPENING STOCK",
+                partyName: "-",
+                reference: "-",
+                qtyIn: Number(item.openingStock),
+                qtyOut: 0,
+                billAmount: 0,
+                createdBy: "-",
+            });
+        }
         return res.json({
             success: true,
             itemName: item.productName,

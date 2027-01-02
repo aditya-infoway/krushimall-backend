@@ -2,6 +2,20 @@ import prisma from "../lib/prisma.js";
 import { generateAccessoriesPurchaseBillNo } from "../utils/accessoriesPurchase.js";
 import { generateCashPaymentVoucher } from "../utils/generateCashPaymentVoucher.js";
 import { generateBankPaymentVoucher } from "../utils/generateBankPaymentVoucher.js";
+// Roles jinki id Employee table mein NAHI hoti (alag tables se login)
+const NON_EMPLOYEE_ROLES = ["ADMIN", "SUPERADMIN", "BRANCH"];
+// createdById / inwardById sirf tab set hoga jab user Employee table ka ho,
+// warna FK (-> Employee.id) violate hota hai.
+const getCreatorInfo = (user) => {
+    const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
+    const name = user?.employeeName || user?.name || "Admin";
+    const isEmployee = !!role && !NON_EMPLOYEE_ROLES.includes(role);
+    return {
+        role,
+        name,
+        createdById: isEmployee && user?.id ? Number(user.id) : null,
+    };
+};
 export const createAccessoriesPurchase = async (req, res) => {
     try {
         const { companyId, financialYearId, accountId, purchaseDate, purchaseBillNo, purchaseLocation, dueDate, terms, narration, cashAccountId, bankAccountId, paymentMode, chequeNo, chequeDate, clearDate, bankNarration, freightCharge, insurance, otherCharge, roundAmount, taxableValue, totalQty, totalAmount, cgst, sgst, igst, grandTotal, verifyStatus, items, } = req.body;
@@ -95,15 +109,14 @@ export const createAccessoriesPurchase = async (req, res) => {
         }
         const billNo = await generateAccessoriesPurchaseBillNo(Number(companyId), Number(financialYearId));
         const user = req.user;
-        const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-        const name = user?.employeeName || user?.name || "Admin";
+        const { role, name, createdById } = getCreatorInfo(user);
         const purchase = await prisma.accessoriesPurchase.create({
             data: {
                 companyId: Number(companyId),
                 financialYearId: Number(financialYearId),
                 billNo,
                 accountId: Number(accountId),
-                createdById: Number(user.id),
+                createdById,
                 createdBy: name,
                 createdType: role,
                 purchaseBillNo,
@@ -309,7 +322,18 @@ export const createAccessoriesPurchase = async (req, res) => {
 };
 export const getAccessoriesPurchases = async (req, res) => {
     try {
+        const user = req.user;
+        const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
+        // Admin / Superadmin / Branch ko sabhi purchases dikhengi
+        // Employee ko sirf apni khud ki banayi hui purchases dikhengi
+        const isAdmin = NON_EMPLOYEE_ROLES.includes(role);
+        const whereCondition = isAdmin
+            ? {}
+            : {
+                createdById: Number(user.id),
+            };
         const purchases = await prisma.accessoriesPurchase.findMany({
+            where: whereCondition,
             include: {
                 account: true,
                 items: true,
@@ -564,14 +588,13 @@ export const updateAccessoriesPurchaseItemStatus = async (req, res) => {
         const { id } = req.params;
         const { status } = req.body;
         const user = req.user;
-        const role = user?.role?.toUpperCase().replace(/\s+/g, "_");
-        const name = user?.employeeName || user?.name || "Admin";
+        const { role, name, createdById: inwardById } = getCreatorInfo(user);
         const updateData = {
             status,
         };
         // Save inward audit only when status becomes Inward
         if (status === "Inward") {
-            updateData.inwardById = Number(user.id);
+            updateData.inwardById = inwardById;
             updateData.inwardBy = name;
             updateData.inwardType = role;
             updateData.inwardDate = new Date();
@@ -659,6 +682,37 @@ export const getAccessoriesInventory = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: "Failed to fetch accessories inventory",
+        });
+    }
+};
+export const getPendingAccessoriesPurchasesForCashPayment = async (req, res) => {
+    try {
+        const purchases = await prisma.accessoriesPurchase.findMany({
+            where: {
+                terms: { equals: "Credit", mode: "insensitive" },
+            },
+            include: {
+                account: true,
+                cashPayments: true,
+                bankPayments: true,
+            },
+            orderBy: { id: "desc" },
+        });
+        const data = purchases
+            .map((purchase) => {
+            const paidAmount = purchase.cashPayments.reduce((s, i) => s + Number(i.amount || 0), 0) +
+                purchase.bankPayments.reduce((s, i) => s + Number(i.amount || 0), 0);
+            const pendingAmount = Math.max(Number(purchase.grandTotal || 0) - paidAmount, 0);
+            return { ...purchase, paidAmount, pendingAmount };
+        })
+            .filter((p) => p.pendingAmount > 0);
+        return res.status(200).json({ success: true, data });
+    }
+    catch (error) {
+        console.error(error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch pending accessories purchases",
         });
     }
 };

@@ -1,7 +1,8 @@
 import express from "express";
-import { createEmployee, getEmployees, getEmployeeById, updateEmployee, deleteEmployee, toggleEmployeeStatus, getDepartments, getRolesByDepartment, getTeamLeads, employeeLogin, } from "../controllers/employee.js";
+import { createEmployee, getEmployees, getEmployeeById, updateEmployee, deleteEmployee, toggleEmployeeStatus, getDepartments, getRolesByDepartment, getTeamLeads, employeeLogin, updateEmployeeProfile, } from "../controllers/employee.js";
 import { verifyToken } from "../middleware/middleware.js";
 import { verifyEmployeeToken } from "../middleware/employeeMiddleware.js";
+import { upload } from "../middleware/upload.js"; // apka existing multer config
 const router = express.Router();
 // ========================================
 // ADMIN APIs - Admin token required
@@ -23,6 +24,10 @@ router.post("/login", employeeLogin);
 // EMPLOYEE PROFILE
 // Employee token required
 // ========================================
-router.get("/:id", verifyEmployeeToken, getEmployeeById);
+router.get("/:id", verifyToken, getEmployeeById);
+// EMPLOYEE PROFILE
+router.get("/profile/:id", verifyEmployeeToken, getEmployeeById);
+// Self profile update — image optional
+router.put("/profile/:id", verifyEmployeeToken, upload.single("avatar"), updateEmployeeProfile);
 export default router;
 //# sourceMappingURL=employee.js.map
